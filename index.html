@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>osu!player</title>
+<link rel="stylesheet" href="web/style.css">
+<link rel="icon" href="data:,">
+<div id="wallFrame" aria-hidden="true"><div id="wall"></div><div id="oldWall" hidden></div></div>
+<header>
+ <div class="logo">osu!</div><strong>player</strong>
+ <nav><button id="all" class="active">全部歌曲</button><button id="liked">我的收藏</button><button id="playlists" aria-haspopup="dialog">歌单</button><button id="mvOnly">MV</button></nav>
+ <button id="catalogue">谱面浏览</button>
+ <button id="fullPlayer" title="播放器全屏 (F11)" aria-label="播放器全屏" aria-keyshortcuts="F11" data-icon="expand"></button>
+ <button id="settings" title="设置" data-icon="gear">设置</button>
+</header>
+<main>
+ <section id="detail">
+  <div id="art"><img id="cover" alt=""><div id="oldCover" aria-hidden="true" hidden></div><span id="format"></span></div>
+  <div id="trackDetails">
+   <div class="info">
+    <div><h1 id="title">正在读取曲库…</h1><h2 id="artist"></h2></div>
+    <div class="saveSong">
+     <button id="addPlaylist" title="加入歌单" aria-label="加入歌单" aria-haspopup="dialog" data-icon="listAdd"></button>
+     <button id="heart" title="收藏" data-icon="heart"></button>
+    </div>
+   </div>
+   <div id="trackMeta">
+    <div class="trackActions"><strong id="tempo"></strong><button id="openMV" hidden>▶ MV</button>
+     <button id="immerse" data-icon="immerse" aria-keyshortcuts="I" title="沉浸模式 (I) · 按 Esc 或点击画面返回">沉浸模式</button>
+    </div>
+    <span id="difficulty"></span>
+    <p id="source"></p>
+    <select id="variant" aria-label="音频版本" hidden></select>
+   </div>
+   <div id="backgroundPicker" hidden>
+    <button id="previousBackground" title="上一张背景" aria-label="上一张背景">‹</button>
+    <select id="backgroundChoice" aria-label="谱面背景"></select>
+    <button id="nextBackground" title="下一张背景" aria-label="下一张背景">›</button>
+   </div>
+  </div>
+ </section>
+ <section id="library">
+  <div>
+   <div id="playlistBar" hidden><b id="playlistTitle"></b><button id="playListAll">▶ 播放全部</button><button id="editList">编辑歌单</button></div>
+   <label class="search"><span data-icon="search"></span><input type="search" id="query" placeholder="搜索歌曲、歌手、难度、来源或标签" autocomplete="off"><kbd>/</kbd></label>
+  </div>
+  <div class="line"><span id="count"></span><button id="locate" data-icon="target">定位当前</button><select id="sort" aria-label="排序"><option value="">谱面顺序</option><option value="Title">歌曲名称</option><option value="Artist">歌手名称</option><option value="romanTitle">罗马音 · 歌名</option><option value="romanArtist">罗马音 · 歌手</option><option value="bpm">BPM 升序</option><option value="shortest">时长 · 短到长</option><option value="longest">时长 · 长到短</option></select></div>
+  <div id="listFrame"><div id="list"><div id="space"><div id="songRows"></div></div></div></div>
+ </section>
+</main>
+<button id="exitImmersion" hidden aria-label="退出沉浸模式" aria-keyshortcuts="Escape I"><span>单击画面或按 Esc 返回</span></button>
+<section id="mvStage" hidden aria-label="MV 播放器">
+ <div id="mvScreen"><video id="movie" muted playsinline hidden></video><canvas id="compatVideo" hidden></canvas><canvas id="srVideo" hidden></canvas><canvas id="board" width="1280" height="720"></canvas></div>
+ <div id="mvBar"><button id="backMV" title="返回曲库" aria-label="返回曲库" data-icon="back"></button><b id="mvName"></b>
+  <div id="srControls" hidden>
+   <select id="srMode" aria-label="视频超分辨率" title="实时超分辨率 · 支持最高 720p 输入">
+    <option value="off">超分 · 关</option><option value="auto">超分 · 自动</option><option value="2x">超分 · 2×</option>
+    <option value="hq">超分 · 高质量 2×</option>
+   </select>
+   <small id="srInfo"></small>
+  </div>
+  <select id="mvChoice" aria-label="MV 版本"></select>
+ </div>
+ <button id="resumeMV" title="继续播放" aria-label="继续播放" data-icon="play" hidden></button>
+ <p id="mvStatus" role="status"></p>
+</section>
+<footer id="playerBar">
+ <output id="seekPreview" hidden></output>
+ <div class="timeline"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="timeDivider">/</span><time id="duration">0:00</time></div>
+ <div class="controls">
+ <div class="playOptions"><button id="mode" data-icon="repeat">列表循环</button>
+ <button id="speedButton" aria-haspopup="dialog" title="倍速与变调">1×</button></div>
+ <div class="transport"><button id="prev" title="上一首" data-icon="prev"></button><button id="play" title="播放" data-icon="play"></button><button id="next" title="下一首" data-icon="next"></button></div>
+ <div class="volume"><button id="mute" title="静音" data-icon="volume"></button><input id="vol" type="range" min="0" max="100" aria-label="音量"><small id="level"></small></div>
+ <button id="fullMV" title="全屏 (F)" aria-label="全屏" data-icon="expand"></button>
+ </div>
+</footer>
+<dialog id="speedPanel" aria-labelledby="speedHeading">
+ <button id="speedClose" title="关闭" data-icon="close"></button>
+ <h2 id="speedHeading">倍速与变调</h2>
+ <div class="presets">
+  <button id="dt"><b>DT</b><span>Double Time<small>1.5× · 保持原调</small></span></button>
+  <button id="nc"><b>NC</b><span>Nightcore<small>1.5× · 升调</small></span></button>
+  <button id="ht"><b>HT</b><span>Half Time<small>0.75× · 保持原调</small></span></button>
+  <button id="dc"><b>DC</b><span>Daycore<small>0.75× · 降调</small></span></button>
+ </div>
+ <label for="speedControl">播放速度 <output id="speedText"></output></label>
+ <div class="adjust"><button id="slower" aria-label="减速">−</button><input type="range" id="speedControl" min="50" max="200" step="1" value="100"><button id="faster" aria-label="加速">+</button></div>
+ <div class="pitchModes"><button id="keepPitch">保持原调</button><button id="followPitch">随速度变调</button></div>
+ <label for="pitchControl">音高 <output id="pitchText"></output></label>
+ <div class="adjust"><button id="pitchDown" aria-label="降低一个半音">−</button><input type="range" id="pitchControl" min="-12" max="12" step="0.01" value="0"><button id="pitchUp" aria-label="升高一个半音">+</button></div>
+ <small id="pitchHint">调整音高会同步改变播放速度。</small>
+ <div class="speedSummary"><span id="speedSummary"></span><button id="normalSpeed">恢复原速原调</button></div>
+</dialog>
+<dialog id="cataloguePanel" aria-labelledby="catalogueHeading">
+ <button id="catalogueClose" aria-label="关闭">✕</button>
+ <div class="line libraryActions"><h2 id="catalogueHeading">谱面浏览</h2>
+ <button id="catalogueImport" disabled>检测并导入</button></div>
+ <small id="cataloguePolicy"></small>
+ <small id="catalogueImportStatus" role="status"></small>
+  <details id="oauthBox">
+   <summary>官网连接 · <span id="oauthState">未连接</span></summary>
+   <p>在 <a href="https://osu.ppy.sh/home/account/edit#oauth" target="_blank" rel="noopener noreferrer">osu! 账户设置 ↗</a> 创建 OAuth 应用。验证成功后保存到本机 Windows 凭据管理器。</p>
+   <div class="line">
+    <input id="clientId" aria-label="Client ID" inputmode="numeric" maxlength="16" placeholder="Client ID" autocomplete="off">
+    <input id="clientSecret" aria-label="Client Secret" type="password" maxlength="512" placeholder="Client Secret" autocomplete="off">
+    <button id="saveOAuth" disabled>验证并保存</button>
+    <button id="clearOAuth" disabled>清除</button>
+   </div>
+   <small id="oauthNotice" role="status"></small>
+  </details>
+ <form id="catalogueForm" target="_blank" rel="noopener noreferrer" action="https://osu.ppy.sh/beatmapsets">
+   <input id="beatmapQuery" aria-label="官网搜索" placeholder="歌名、谱面集 ID 或官网链接" maxlength="200" autocomplete="off">
+   <button id="official">搜索</button>
+   <button id="externalSearch" type="submit">官网搜索 ↗</button>
+ </form>
+  <div id="browseStatus" role="status"></div>
+  <div id="browseList"></div>
+  <button id="browseMore" hidden>加载更多</button>
+</dialog>
+<dialog id="mapPreview" aria-labelledby="previewTitle">
+ <button id="previewClose" aria-label="关闭预览">✕</button>
+ <img id="previewCover" alt="" referrerpolicy="no-referrer">
+ <h2 id="previewTitle"></h2>
+ <div id="previewArtist"></div>
+ <section id="previewLocal" class="localActions"></section>
+ <a id="previewSite" target="_blank" rel="noopener noreferrer">官网 ↗</a>
+ <div id="previewDiffs"></div>
+</dialog>
+<dialog id="panel">
+ <button id="close" title="关闭" data-icon="close"></button><h2>播放器设置</h2>
+ <label class="displayOption"><input type="checkbox" id="language" checked>以原歌曲显示歌曲信息</label>
+ <small>勾选显示原文歌名和歌手，取消勾选显示罗马音。</small>
+ <label id="immersionSetting"><input type="checkbox" id="immerseMV"> 沉浸模式优先播放 MV</label>
+ <small>当前版本没有视频或 Storyboard 时显示谱面背景。</small>
+ <div class="line libraryActions"><b>谱面目录</b><button id="changeSongs" disabled>更改目录</button></div>
+ <code id="songsFolder"></code>
+ <div class="line libraryActions"><b>下载目录</b><button id="changeDownloads" disabled>更改目录</button></div>
+ <code id="importFolder"></code>
+ <section id="imports">
+  <div class="line"><b>从下载目录导入谱面</b>
+  <button id="scanPackages" disabled>检测并导入</button></div>
+  <label class="keepOption"><input id="keepPackages" type="checkbox">保留源文件</label>
+  <small>未勾选时，成功导入并更新曲库后删除对应 .osz。跳过或失败的源文件会保留。</small>
+  <div id="importStatus" role="status">请使用 osu-player.cmd 启动</div>
+  <ul id="importLog"></ul>
+ </section>
+ <p id="stats"></p>
+ <button id="refresh" data-icon="repeat" disabled>重新扫描曲库</button>
+ <p>空格 播放 / 暂停　← → 快进退 5 秒　/ 搜索</p>
+ <p>↑ / ↓ 预选歌曲　空格或 Enter 确认播放</p>
+ <p>Ctrl + ← / → 上一首 / 下一首　Ctrl + ↑ / ↓ 音量 ±5%</p>
+ <p>I 切换沉浸模式　F11 切换播放器全屏</p>
+</dialog>
+<dialog id="playlistPanel" aria-labelledby="playlistHeading">
+ <div class="plHead"><button id="plBack" hidden aria-label="返回我的歌单">←</button><h2 id="playlistHeading">我的歌单</h2><button id="plClose" aria-label="关闭歌单">✕</button></div>
+ <p id="plHint"></p>
+ <button id="plImport">导入 osu! 收藏夹</button>
+ <div id="collectionTools" hidden>
+  <button id="dbAuto">自动查找</button><button id="dbChoose">选择 collection.db</button>
+ </div>
+ <form id="plForm">
+  <input id="plName" placeholder="新歌单名称" aria-label="歌单名称" maxlength="48" autocomplete="off">
+  <button id="plSubmit">新建歌单</button>
+ </form>
+ <p id="plNotice" role="status"></p>
+ <input type="search" id="plSearch" placeholder="搜索曲库并添加歌曲" aria-label="搜索曲库并添加歌曲" hidden>
+ <div id="plEntries"></div>
+ <div id="collectionFoot" hidden>
+  <label><input type="checkbox" id="dbAll"> 全选</label>
+  <button id="dbApply" disabled>导入所选</button>
+ </div>
+ <div id="plFoot" hidden><button id="plDelete">删除歌单</button><button id="plOpen">打开歌单</button></div>
+ <div id="plConfirm" hidden><span>只删除歌单，保留歌曲文件和红心收藏。</span><button id="plCancel">取消</button><button id="plRemove">确认删除</button></div>
+</dialog>
+<div id="mvCurtain" aria-hidden="true"></div>
+<div id="toast" hidden></div><audio id="audio" preload="metadata"></audio>
+<script src=".cache/library.js" charset="utf-8"></script>
+<script src="web/storyboard.js"></script>
+<script src=".cache/decoder.js"></script>
+<script src="web/thumbnails.js"></script>
+<script src="web/player.js"></script>
+<script src="web/motion.js"></script>
+<script src="web/playlists.js"></script>
+<script src="web/speed.js"></script>
+<script src="web/video.js"></script>
+<script src="web/catalogue.js"></script>
+<script src="web/imports.js"></script>
+<script src="web/sr/sr-weights.js"></script>
+<script src="web/sr/sr-hq.js"></script>
+<script src="web/sr/super-resolution.js"></script>
+<script src="web/mv.js"></script>
+<script src="web/immersion.js"></script>
+</html>

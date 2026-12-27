@@ -1,0 +1,122 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from backend import library, paths
+from backend.imports import Importer
+
+
+class DirectoryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = self.enterContext(TemporaryDirectory())
+        self.base = Path(tmp).resolve()
+        self.root = self.base / 'Songs'
+        self.folder = self.base / 'Downloads'
+        self.root.mkdir()
+        self.folder.mkdir()
+        self.enterContext(patch.object(paths, 'CONFIG', self.base/'paths.json'))
+        self.enterContext(patch.multiple(library, ROOT=self.root, ROOT_REAL=self.root,
+                                        CACHE=self.base, INDEX=self.base/'library.js'))
+
+    def test_stable_custom_beatmap_directory(self):
+        (self.base/'osu!.exe').touch()
+        custom = self.base / '其他谱面'
+        custom.mkdir()
+        (self.base/'osu!.test.cfg').write_text('BeatmapDirectory = 其他谱面', encoding='utf8')
+        with patch.dict(os.environ, USERNAME='test'), patch.object(paths, 'installations', return_value=[self.base]):
+            self.assertEqual(paths.songs(), custom)
+
+    def test_first_run_and_cancel(self):
+        with patch.object(paths, 'installations', return_value=[]):
+            self.assertIsNone(paths.songs())
+        library.ROOT = None
+        with patch.object(paths, 'choose', return_value=None):
+            self.assertFalse(library.prepare())
+            self.assertFalse(paths.CONFIG.exists())
+        with patch.object(paths, 'choose', return_value=self.root), patch.object(paths, 'downloads',return_value=self.folder):
+            self.assertTrue(library.prepare())
+        self.assertEqual(paths.songs(), self.root)
+        self.assertEqual(paths.downloads(), self.folder)
+
+    def test_startup_builds_once_and_recovers_missing_index(self):
+        with patch.object(paths, 'downloads', return_value=self.folder), \
+                patch.object(library, 'scan', wraps=library.scan) as scan:
+            self.assertTrue(library.ensure_index())
+            self.assertTrue(library.index_matches())
+            self.assertEqual(scan.call_count, 1)
+            self.assertTrue(library.ensure_index())
+            self.assertEqual(scan.call_count, 1)
+            library.INDEX.unlink()
+            self.assertTrue(library.ensure_index())
+            self.assertEqual(scan.call_count, 2)
+
+    def test_initial_scan_progress_and_cached_start(self):
+        paths.save(self.root, self.folder)
+        folder = self.root/'123 test'
+        folder.mkdir()
+        (folder/'a.wav').touch()
+        (folder/'a.osu').write_text('[General]\nAudioFilename:a.wav\n')
+        updates = []
+        with patch.object(library.shutil, 'which', return_value=None):
+            self.assertTrue(library.ensure_index(lambda *event: updates.append(event)))
+        self.assertEqual(updates, [('maps', 0, 1), ('maps', 1, 1), ('versions', 1, 1),
+                                   ('duration', 0, 1), ('duration', 1, 1), ('save', 1, 1)])
+        updates.clear()
+        self.assertTrue(library.ensure_index(lambda *event: updates.append(event)))
+        self.assertEqual(updates, [('cached', 0, 0)])
+
+    async def test_manual_rebuild(self):
+        paths.save(self.root, self.folder)
+        importer = Importer()
+        folder = self.root/'123 example'
+        folder.mkdir()
+        chart = folder/'example.osu'
+        chart.write_text('[General]\nAudioFilename: missing.wav\n', encoding='utf8')
+        with patch('backend.imports.snapshot', side_effect=AssertionError) as snapshot:
+            self.assertTrue(importer.command('rebuild')['busy'])
+            task = importer.task
+            importer.command('rebuild')
+            self.assertIs(task, importer.task)
+            await task
+            self.assertEqual(importer.revision, 1)
+            self.assertIn('"maps": 1',library.INDEX.read_text('utf8'))
+            chart.unlink()
+            importer.command('rebuild')
+            await importer.task
+            self.assertEqual(importer.revision, 2)
+            self.assertIn('"maps": 0',library.INDEX.read_text('utf8'))
+            snapshot.assert_not_called()
+        with patch.object(library,'scan',side_effect=OSError):
+            importer.command('rebuild')
+            await importer.task
+            self.assertEqual(importer.revision, 2)
+            self.assertIn('失败',importer.status)
+
+    async def test_switch_and_rollback(self):
+        paths.save(self.root, self.folder)
+        importer = Importer()
+        new = self.base / 'new'
+        new.mkdir()
+        with patch.object(paths,'choose',return_value=new):
+            importer.command('downloads')
+            await importer.task
+            self.assertEqual(Importer().folder, new)
+            self.assertEqual(importer.revision, 0)
+            with patch.object(library,'scan',side_effect=OSError):
+                importer.command('songs')
+                await importer.task
+            self.assertEqual(paths.songs(), self.root)
+            self.assertEqual(library.ROOT_REAL, self.root)
+            importer.command('songs')
+            await importer.task
+            self.assertEqual(paths.songs(), new)
+            self.assertEqual(library.ROOT_REAL, new)
+            self.assertTrue(library.index_matches())
+            self.assertEqual(importer.revision, 1)
+        with patch.object(paths,'choose',return_value=None):
+            importer.command('songs')
+            await importer.task
+        self.assertEqual(paths.songs(), new)
+        self.assertEqual(importer.revision, 1)

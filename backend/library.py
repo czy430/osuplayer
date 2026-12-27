@@ -1,0 +1,300 @@
+from pathlib import Path
+from . import mv_index, paths
+import unicodedata, math, subprocess, shutil
+from collections import Counter
+import hashlib, os, re, json, csv, concurrent.futures
+
+ROOT = paths.songs()
+BASE = paths.BASE
+CACHE = BASE / '.cache'
+CACHE.mkdir(exist_ok=True)
+INDEX = CACHE/'library.js'
+FIELDS = ('Title','Artist','TitleUnicode','ArtistUnicode','Source','Tags')
+AUDIO = {'.mp3','.ogg','.wav','.m4a','.aac','.flac','.opus','.oga','.wma','.mp4','.webm'}
+IMAGE = {'.jpg','.jpeg','.png','.bmp','.webp','.gif','.jfif'}
+
+def asset(folder, value, extensions):
+    value = value.strip().strip('"').replace('\\','/')
+    if not value or ':' in value or value.startswith('/') or '..' in value.split('/'):
+        return ''
+    path = folder/value
+    if path.suffix.lower() not in extensions and path.name.lower() not in extensions and not (extensions is AUDIO and path.suffix.lower()=='.727'):
+        return ''
+    try:
+        if path.is_file() and path.resolve().is_relative_to(ROOT_REAL):
+            if path.suffix.lower()=='.727':
+                with path.open('rb') as stream:
+                    if stream.read(4)!=b'OggS': return ''
+            return str(path)
+    except (ValueError, OSError, RuntimeError):
+        pass
+    return ''
+
+ROOT_REAL = ROOT.resolve() if ROOT else None
+
+def set_root(folder):
+    global ROOT, ROOT_REAL
+    ROOT = folder
+    ROOT_REAL = folder.resolve()
+
+def prepare():
+    if not ROOT or not ROOT.is_dir():
+        selected = paths.choose('songs')
+        if not selected:
+            return False
+        set_root(selected)
+    if paths.read().get('songs') != ROOT:
+        paths.save(ROOT, paths.downloads())
+    return True
+
+def ensure_index(stage=None):
+    first_run = not paths.read().get('songs')
+    if not prepare():
+        return False
+    if first_run or not index_matches():
+        scan(lambda i, n: stage('maps', i, n) if stage else None, stage)
+    elif stage:
+        stage('cached', 0, 0)
+    return True
+
+def index_matches():
+    try:
+        with INDEX.open(encoding='utf8') as stream:
+            prefix = 'window.osuLibrary={"root": ' + json.dumps(str(ROOT), ensure_ascii=False) + ','
+            return stream.read(len(prefix)) == prefix
+    except (OSError, UnicodeError):
+        return False
+
+def tempo(lines, end):
+    points = {}
+    for line in lines:
+        fields = line.split(b',')
+        try:
+            if len(fields)>6 and fields[6].strip()==b'0':
+                continue
+            offset, beat = float(fields[0]), float(fields[1])
+            if math.isfinite(offset) and beat>0 and math.isfinite(beat):
+                bpm = round(60000/beat,2)
+                if 0<bpm and math.isfinite(bpm):
+                    points[offset] = bpm
+        except (ValueError,IndexError):
+            continue
+    if not points:
+        return None
+    times = sorted(points)
+    end = end if end is not None else times[-1]+1
+    durations = Counter()
+    for start,stop in zip(times,times[1:]+[end]):
+        if start<end:
+            durations[points[start]] += min(stop,end)-start
+    if not durations:
+        durations[points[times[0]]]=1
+    main = durations.most_common(1)[0][0]
+    return dict(main=main,low=min(durations),high=max(durations))
+
+def parse(path):
+    data = {}
+    raw = path.read_bytes()
+    head,_,objects = raw.partition(b'[HitObjects]')
+    # Local files have no explicit main-difficulty flag. Rank by object count.
+    data['objectCount']=sum(1 for line in objects.splitlines() if line.count(b',')>=4 and not line.startswith(b'//'))
+    end = None
+    for line in reversed(objects.strip().splitlines()[-12:]):
+        try:
+            end = int(line.split(b',',3)[2])
+            break
+        except (ValueError,IndexError):
+            pass
+    parts = mv_index.events(head)
+    data['visuals']=parts if b'events' in parts else {}
+    data['wide']=bool(re.search(rb'(?im)^WidescreenStoryboard:\s*1',parts.get(b'general',b'')))
+    for key,content in parts.items():
+        if key==b'timingpoints':
+            data['bpm']=tempo(content.splitlines(),end)
+        elif key==b'events':
+            match=re.search(rb'(?im)^[ \t]*(?:0|Background)\s*,[^\r\n]+',content)
+            if match:
+                fields=next(csv.reader([match[0].decode('utf8','replace')],skipinitialspace=True))
+                if len(fields)>2:
+                    data['bg']=fields[2]
+        elif key in (b'general',b'metadata'):
+            for line in content.decode('utf8','replace').splitlines():
+                field,sep,value=line.partition(':')
+                field=field.strip()
+                if sep and (field in FIELDS+('Version','BeatmapSetID') if key==b'metadata' else field=='AudioFilename'):
+                    data[field]=value.strip()
+    return data
+
+def signature(path):
+    with open(path,'rb') as stream:
+        return hashlib.file_digest(stream,'sha256').digest()
+
+def normalize(text):
+    return ' '.join(unicodedata.normalize('NFKC',text).casefold().split())
+
+def link_versions(rows, stage=None):
+    """Keep audio records independent. Only record links for the version picker."""
+    sizes=Counter(os.path.getsize(r['audio']) for r in rows if not r.get('group'))
+    names, files = {}, {}
+    for i, row in enumerate(rows, 1):
+        if stage:
+            stage('versions', i, len(rows))
+        if row.get('group'):
+            continue
+        key=(normalize(row['Artist']),normalize(row['Title']))
+        digest=signature(row['audio']) if sizes[os.path.getsize(row['audio'])]>1 else None
+        first=files.get(digest) or (names.get(key) if all(key) else None) or row['id']
+        if first!=row['id']:
+            row['versionOf']=first
+        if digest:
+            files[digest]=first
+        if all(key):
+            names[key]=first
+
+def song_id(audio):
+    return hashlib.sha256(os.path.normcase(audio).encode()).hexdigest()[:20]
+
+def scan_set(folder):
+    songs = {}
+    errors = maps = 0
+    assets = {}
+    def lookup(name,ext):
+        if (name,id(ext)) not in assets:
+            assets[name,id(ext)] = asset(folder,name,ext)
+        return assets[name,id(ext)]
+    try:
+        paths = sorted(folder.glob('*.osu'))
+    except OSError:
+        return [],0,1
+    shared={}
+    for osb in sorted(folder.glob('*.osb')):
+        try:
+            extra=mv_index.visuals(mv_index.events(osb.read_bytes()),lookup)
+            if 'sb' in extra:
+                shared.setdefault('sb',[]).extend(extra.pop('sb'))
+            shared.update(extra)
+        except OSError:
+            continue
+    for path in paths:
+        maps += 1
+        try:
+            d = parse(path)
+            audio = lookup(d.get('AudioFilename',''),AUDIO)
+            if not audio:
+                errors += 1
+                continue
+            row = songs.setdefault(os.path.normcase(audio),dict(audio=audio,bg='',versions=[],bpm=None,**dict.fromkeys(FIELDS,'')))
+            if re.fullmatch(r'[1-9]\d{0,9}', d.get('BeatmapSetID','')):
+                row.setdefault('setId',d['BeatmapSetID'])
+            version=d.get('Version') or path.stem
+            mv_index.attach(row,shared,mv_index.visuals(d['visuals'],lookup),version,folder,d['wide'],d['objectCount'])
+            if version not in row['versions']:
+                row['versions'].append(version)
+            if not row['bpm']:
+                row['bpm']=d.get('bpm')
+            if d.get('bg'):
+                bg = lookup(d['bg'],IMAGE)
+                if bg:
+                    row['bg'] = row['bg'] or bg
+                    covers = row.setdefault('_covers',{})
+                    labels = covers.setdefault(Path(bg),[])
+                    if version not in labels:
+                        labels.append(version)
+            for key in FIELDS:
+                v = d.get(key,'')
+                if key=='Tags':
+                    row[key] = ' '.join(dict.fromkeys((row[key]+' '+v).split()))
+                elif not row[key]:
+                    row[key] = v
+        except (OSError,ValueError,csv.Error):
+            errors += 1
+    for row in songs.values():
+        mv_index.finalize(row)
+        covers = row.pop('_covers',{})
+        if len(covers)>1:
+            row['backgrounds'] = [dict(url=path.as_uri(),versions=covers[path])
+                                  for path in sorted(covers)]
+        row['id']=song_id(row['audio'])
+        row['folder']=folder.name
+        if len(songs)>1:
+            row['group']=folder.name
+        row['Title'] = row['Title'] or row['TitleUnicode'] or Path(row['audio']).stem
+        row['Artist'] = row['Artist'] or row['ArtistUnicode']
+    return list(songs.values()),maps,errors
+
+def index_durations(entries, stage=None):
+    cache_path = CACHE / 'durations.json'
+    try:
+        cache = json.loads(cache_path.read_text('utf8'))
+    except (OSError, ValueError):
+        cache = {}
+    probe = shutil.which('ffprobe')
+    updated = {}
+
+    def measure(entry):
+        try:
+            path = entry['audio']
+            stat = os.stat(path)
+            key = f"{entry['id']}:{stat.st_size}:{stat.st_mtime_ns}"
+            seconds = cache.get(key)
+            if seconds is None:
+                if not probe:
+                    return
+                result = subprocess.run(
+                    [probe, '-v', 'error', '-show_entries', 'format=duration',
+                     '-of', 'default=nw=1:nk=1', path],
+                    capture_output=True, timeout=20, check=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                seconds = float(result.stdout)
+            if math.isfinite(seconds) and seconds > 0:
+                entry['duration'] = updated[key] = round(seconds, 3)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        for i, _ in enumerate(pool.map(measure, entries), 1):
+            if stage:
+                stage('duration', i, len(entries))
+            elif i % 500 == 0:
+                print(f'Reading durations {i} / {len(entries)}', flush=True)
+    if len(updated) < len(entries):
+        print('Missing durations:',len(entries)-len(updated),'Check ffprobe availability.')
+    tmp = cache_path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(updated), encoding='utf8')
+    tmp.replace(cache_path)
+
+def scan(progress, stage=None):
+    folders = sorted(p for p in ROOT.iterdir() if not p.name.startswith('.osu-import-')
+                     and p.is_dir() and p.resolve().is_relative_to(ROOT_REAL))
+    rows = []
+    maps = errors = 0
+    progress(0,len(folders))
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        for i,(songs,n,e) in enumerate(pool.map(scan_set,folders),1):
+            rows.extend(songs)
+            maps += n
+            errors += e
+            progress(i,len(folders))
+    link_versions(rows, stage)
+    if stage:
+        stage('duration', 0, len(rows))
+    index_durations(rows, stage)
+    if stage:
+        stage('save', len(rows), len(rows))
+    for row in rows:
+        audio=row['audio']
+        row['format']=audio.split('.')[-1].upper().replace('727','OGG')
+        row['audio']=Path(audio).as_uri()
+        row['cover']=Path(row['bg']).as_uri() if row['bg'] else ''
+        del row['bg']
+    result = dict(root=str(ROOT),songs=rows,maps=maps,errors=errors,folders=len(folders))
+    tmp = INDEX.with_suffix('.tmp')
+    tmp.write_text('window.osuLibrary='+json.dumps(result,ensure_ascii=False),encoding='utf8')
+    tmp.replace(INDEX)
+    return result
+
+if __name__=='__main__':
+    if not prepare():
+        raise SystemExit('未选择谱面文件夹，未修改曲库。')
+    lib=scan(lambda i,n: print(f'Indexing {i} / {n}',flush=True) if i%500==0 else None)
+    print(len(lib['songs']), 'tracks indexed.')

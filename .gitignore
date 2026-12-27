@@ -1,0 +1,33 @@
+# Personal library, local settings and maintenance notes
+.cache/
+Songs/
+*.osz
+*.osr
+osu!.db
+collection.db
+scores.db
+osu!.*.cfg
+.env
+.env.*
+!.env.example
+/docs/handoff.md
+
+# Local Python environments and tests
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Desktop builds and release packages
+/build/
+/dist/
+/osu-player*-win-x64.zip
+*.pyz
+*.pdb
+*.user
+.vs/
+Thumbs.db
+Desktop.ini

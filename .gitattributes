@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+
+# Keep Windows packages and local media byte-for-byte intact.
+*.exe binary
+*.dll binary
+*.zip binary
+*.pyz binary
+*.osz binary
+*.db binary
+*.png binary
+*.jpg binary
+*.ogg binary
+*.mp3 binary
+*.mp4 binary

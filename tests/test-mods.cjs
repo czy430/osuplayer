@@ -1,0 +1,51 @@
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),vm=require('node:vm')
+const env={window:{}}
+for(const name of ['auto-mods','auto-render'])
+ vm.runInNewContext(fs.readFileSync('web/'+name+'.js','utf8'),env)
+const {resolve,toggle,defaults,speed}=env.window.AutoMods
+const {prepare,position}=env.window.AutoRender
+const map={cs:4,ar:9,hp:5,od:8}
+const enabled=new Set(),options=defaults(),current=()=>resolve(map,enabled,options)
+for(const id of ['EZ','HT','HD','FL'])toggle(enabled,id)
+assert.equal(current().mods.rate,.75)
+assert.equal(current().cs,2)
+assert.equal(current().ar,4.5)
+assert.equal(current().od,4)
+assert.equal(current().hp,2.5)
+for(const id of ['HR','DT','MR'])toggle(enabled,id)
+assert.deepEqual([...enabled],['HD','FL','HR','DT','MR'])
+assert.equal(current().cs,5.2)
+assert.equal(current().hp,7)
+assert.equal(current().ar,10)
+assert.equal(current().od,10)
+assert.ok(current().mods.hidden&&current().mods.flashlight)
+assert.equal(current().mods.rate,1.5)
+options.DT=1.35;options.follow=true;options.stats={ar:0,hp:3,cs:6,od:9}
+const audio={}
+speed(audio,current().mods)
+assert.equal(audio.playbackRate,1.35)
+assert.equal(audio.preservesPitch,false)
+speed(audio,null)
+assert.equal(audio.playbackRate,1)
+assert.equal(audio.defaultPlaybackRate,1)
+assert.equal(audio.preservesPitch,true)
+assert.equal(current().ar,0)
+assert.equal(current().od,9)
+assert.equal(current().cs,6)
+assert.equal(current().hp,3)
+const slider={x:60,y:40,t:1000,end:2000,kind:2,curve:'L|260:40',length:200,
+ repeats:1,tickDistance:100,hits:[[90,[]],[70,[]]]}
+const chart=()=>prepare({...current(),objects:[slider]})
+const {items,events}=chart()
+assert.equal(items[0].x,452)
+assert.equal(items[0].y,344)
+assert.equal(items[0].ticks[0].x,352)
+assert.equal(items[0].ticks[0].y,344)
+assert.equal(position(items[0],2000).x,252)
+assert.equal(events[1].t,2000)
+options.axis='y'
+assert.equal(chart().items[0].y,40,'two vertical reflections cancel')
+assert.equal(chart().items[0].x,60)
+assert.equal(slider.x,60)
+assert.equal(map.cs,4)

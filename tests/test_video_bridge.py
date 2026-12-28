@@ -1,14 +1,41 @@
 import asyncio
+import io
+import subprocess
+from tempfile import TemporaryDirectory
+import wave
 from pathlib import Path
 import unittest
 from urllib.request import url2pathname
 from unittest.mock import patch
 
 import aiohttp
-from backend.video_bridge import Bridge, catalog, decoder
+from backend.video_bridge import Bridge, catalog, decoder, FFMPEG, send_seek_audio
 
 
 class TestVideoBridge(unittest.IsolatedAsyncioTestCase):
+    async def test_ogg_seek_preserves_pcm_positions(self):
+        class Sink:
+            async def send_bytes(self, chunk):
+                output.write(chunk)
+
+        output = io.BytesIO()
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'test.ogg'
+            await asyncio.to_thread(subprocess.run, [
+                FFMPEG, '-v', 'error', '-f', 'lavfi', '-i',
+                'anoisesrc=r=48000:d=8:seed=2475379', '-ac', '2', '-c:a', 'flac', str(path)
+            ], check=True)
+            self.assertTrue(await send_seek_audio(Sink(), str(path)))
+            reference = await asyncio.to_thread(subprocess.check_output, [
+                FFMPEG, '-v', 'error', '-i', str(path), '-f', 's16le', '-'
+            ])
+        output.seek(0)
+        with wave.open(output) as wav:
+            self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getsampwidth()), (48000, 2, 2))
+            for sample in (72000, 312000, 72000):
+                wav.setpos(sample)
+                self.assertEqual(wav.readframes(1024), reference[4*sample:4*(sample+1024)])
+
     async def test_negotiated_rate_and_seek(self):
         bridge = Bridge()
         await bridge.start()

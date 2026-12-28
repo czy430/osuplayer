@@ -2,7 +2,7 @@
 
 osu!player 是一款 Windows 桌面音乐播放器，直接读取本机 **osu!stable** 的 Songs 文件夹。你可以按歌曲浏览谱面、导入收藏夹、观看 MV，或用自己的皮肤观看 Standard 谱面的自动演示。本地听歌无需启动游戏、登录或联网。
 
-**[下载 v1.1.0 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.0/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.0.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
+**[下载 v1.1.1 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.1/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.1.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
 
 ## 选择播放方式
 
@@ -13,7 +13,7 @@ osu!player 是一款 Windows 桌面音乐播放器，直接读取本机 **osu!st
 | 从头看一部 MV | 歌曲详情的 MV 按钮 | 暂停原歌曲，退出时按设置恢复原歌曲或保留当前进度 |
 | 观看谱面自动演示 | **A** 进入 Auto | 选择 Standard 难度后从头演示，退出时保留播放进度 |
 
-**从 v1.0.0 升级**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。首次启动会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
+**升级至 v1.1.1**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。从 v1.0.0 升级时会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
 
 ## 第一次运行
 
@@ -28,7 +28,7 @@ osu!player 是一款 Windows 桌面音乐播放器，直接读取本机 **osu!st
 | [Python 3.11 或更高版本](https://www.python.org/downloads/windows/) | 使用带 Tcl/Tk 的 Windows 安装包，将 `python.exe` 加入 PATH。 |
 | [FFmpeg 和 FFprobe](https://ffmpeg.org/download.html) | 用于媒体处理和读取时长。将包含两个 EXE 的目录加入 PATH。 |
 | aiohttp、opencv-python | 本机服务、联网查询及媒体处理。版本要求见下方命令。 |
-| rosu-pp-py 4.0.2 | 可选，用于本地计算缺少数据库记录的谱面星级。 |
+| rosu-pp-py 4.0.2 | 计算 Mod 星级时必需，也可离线补算缺少数据库记录的原始星级。 |
 | pywin32 | 可选，用于在 Windows 凭据管理器中保存官网授权信息。 |
 
 在 PowerShell 中安装 Python 依赖。请使用播放器能从 PATH 找到的同一个 Python。
@@ -48,7 +48,7 @@ python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306"
 
 - **选歌与版本**　只收录谱面指定的主音频，排除打击音效。同曲合并展示，详情可切换原始音频版本和难度背景。支持按歌名、歌手、罗马音、BPM 和时长排序。在设置中勾选「以原歌曲显示歌曲信息」显示原名，取消后显示罗马音。
 - **浏览与预选**　右侧歌曲栏按需显示缩略图，后台预加载其余图片。滚轮浏览或键盘预选期间音乐继续播放。停止操作 5 秒后列表平滑回中，手动切歌会结束预选。系统启用减少动态效果时会简化过渡。
-- **播放与变速**　支持循环、随机、进度跳转和音量调整。可选 DT、NC、HT、DC，或在 0.5× 至 2× 间调整速度。可保持原调，也可用半音滑块联动速度，BPM 随之更新。
+- **播放与变速**　支持循环、随机、进度跳转和音量调整。可选 DT、NC、HT、DC，或在 0.5× 至 2× 间调整速度。可保持原调，也可用半音滑块联动速度，BPM 随之更新。 与 Auto 的速度和音高设置相互独立。
 - **收藏与歌单**　用红心收藏，或右键歌曲加入一个或多个歌单。支持新建、改名、调整顺序和删除。打开歌单不会打断当前播放，点击「播放全部」从第一首开始。删除歌单不影响音频文件。
 - **导入游戏收藏夹**　在「歌单」中点击「导入 osu! 收藏夹」，选择或自动查找 `collection.db`，预览后导入。按谱面 MD5 匹配，同曲多个难度只保留首次出现的位置。未匹配项可展开查看原因。导入结果是本地副本，后续编辑不会写回游戏。[查看匹配规则](docs/guide.md#导入-osustable-收藏夹)
 
@@ -64,7 +64,11 @@ python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306"
 
 Auto 仅支持 osu!standard。按 **A** 或点击歌曲详情中的 **Auto**，选择当前音频版本对应的 Standard 难度。没有 Standard 难度时隐藏按钮并停用快捷键，歌曲仍可正常播放。
 
-星级优先读取 osu!.db，缺失时使用本地计算，最后才查询官网。列表按星级升序排列，悬停可查看来源。分数、连击、准确率和血条跟随所选皮肤。按 Shift + Tab 切换 HUD，空格跳过前奏或暂停，左右方向键跳转，Alt + ↑ / ↓ 调节击打音量，Esc 返回。演示不写入成绩。
+选择难度和 Mod 后点击 **开始演示**，也可以双击难度直接开始。支持 Hard Rock、Easy、Hidden、Flashlight、Mirror、Double Time 和 Half Time。HR / EZ 可调整 CS、AR、HP、OD，DT / HT 可调整速度和是否随速变调。
+
+选取 Mod 后，列表按当前组合、四维和速度重新计算星级并排序，悬停可查看原星级。Mod 星级需要本地安装 rosu-pp-py。
+
+原始星级优先读取 osu!.db，缺失时使用本地计算，最后才查询官网。列表按星级升序排列，悬停可查看来源。分数、连击、准确率和血条跟随所选皮肤。按 Shift + Tab 切换 HUD，空格跳过前奏或暂停，左右方向键跳转，Alt + ↑ / ↓ 调节击打音量，Esc 返回。演示不写入成绩。
 
 在「设置 → Auto」中可跟随 osu!stable 当前皮肤或选择本地皮肤文件夹。可忽略谱面自带的皮肤、固定光标，并分别选择物件配色与音效来源。音乐和音效音量分别乘以主音量。故事板和背景视频可单独开启。详见[自动演示说明](docs/guide.md#auto-自动演示)。
 

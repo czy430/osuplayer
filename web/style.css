@@ -372,14 +372,42 @@ nav.sliding:after{content:"";position:absolute;bottom:0;left:0;height:4px;border
 #openAuto:hover{background:#803858;color:white}
 #autoPanel small,#autoInfo{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 #skinName{flex:1;overflow-wrap:anywhere;min-width:90px}
-#autoPanel{width:min(560px,92vw);max-height:80dvh;overflow:auto}
+#autoPanel{width:min(930px,94vw);max-height:92dvh;overflow:auto}
 #autoPanel form{float:right}
 #autoPanel form button{font-size:22px;padding:0 6px}
 #autoPanel h2{margin:0}
-#autoMaps{display:grid;gap:6px;margin:16px 0}
+#autoInfo{margin:6px 0 18px}
+@media(min-width:761px){#autoPanel{inset-block-start:max(4dvh,50dvh - 335px);margin-block:0 auto}}
+.autoSetup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);gap:24px}
+.autoSetup h3,.modHead,.autoActions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0}
+.autoSetup h3{height:30px;margin-bottom:10px;font-size:16px}
+.autoSetup h3 small{font-weight:400}
+#autoMaps{position:relative;display:grid;gap:6px;max-height:min(51dvh,460px);overflow:auto;padding-right:3px}
+#autoPanel button:disabled{opacity:.44;cursor:default}
+#autoMaps button[aria-pressed=true],#modChoices button[aria-pressed=true],#modSettings button[aria-pressed=true]{background:#713253;box-shadow:inset 0 0 0 1px var(--pink);color:white}
+#modChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#modChoices button{flex-direction:column;gap:3px;font-size:12px;background:#ffffff0c;padding:10px 2px;border-radius:9px;color:#ddd3e3}
+#modChoices button:hover,#modSettings button:hover{background:#ffffff1c}
+#modChoices b{font:italic 800 19px Arial;color:#ffa9d0}
+#modsReset,#modsClear{font-size:13px;color:#ffc3df;padding:5px}
+.modHead{margin:14px 0 6px;min-height:28px;font-size:14px}
+#modSettings label,#modSettings div{display:grid;align-items:center;grid-template-columns:100px 1fr 52px;gap:10px;font-size:13px;min-height:32px}
+#modSettings div{display:flex;gap:8px}
+#modSettings div button{font-size:13px;flex:1;padding:6px;border-radius:7px;background:#ffffff0d}
+#modSettings input{width:100%;min-width:0;accent-color:var(--pink)}
+#modSettings output{text-align:right;color:#ffc3df;font-variant-numeric:tabular-nums}
+#modHint{display:block;margin-top:8px;line-height:1.65;font-variant-numeric:tabular-nums}
+.autoActions{border-top:1px solid #ffffff1c;padding-top:15px;margin-top:18px}
+#autoStart{padding:11px 22px;border-radius:24px;background:var(--pink);color:#321327;white-space:nowrap;font-weight:700}
+#autoStart:hover{filter:brightness(1.12)}
+@media(max-width:760px){
+ #autoPanel{padding:18px}
+ #modChoices{grid-template-columns:repeat(auto-fit,minmax(80px,1fr))}
+ .autoSetup{grid-template-columns:minmax(0,1fr);gap:16px}
+ #autoMaps{max-height:22dvh}
+}
 #autoMaps button{padding:12px 16px;text-align:left;justify-content:flex-start;border-radius:9px;background:#ffffff0e;overflow-wrap:anywhere}
 #autoMaps button:hover,#autoMaps button:focus-visible{background:#ff69a82e}
-#autoMaps b{min-width:96px;color:var(--pink);font-size:14px}
 #autoMaps .rating{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:#ffe59c;font-weight:700}
 #autoMaps .rating.unknown{font-weight:400;color:var(--soft);font-size:13px}
 .autoActive :is(header,main,#playerBar){opacity:0;pointer-events:none}

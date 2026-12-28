@@ -15,7 +15,7 @@
 | [backend/catalogue.py](../backend/catalogue.py) · [credentials.py](../backend/credentials.py) | 官网元数据、OAuth 授权及 Windows 凭据管理 |
 | [index.html](../index.html) · [web/](../web/) | 桌面构建内嵌的页面模板、曲库与版本选择、倍速、谱面浏览、MV 及 Storyboard |
 | [player.js](../web/player.js) · [immersion.js](../web/immersion.js) · [mv.js](../web/mv.js) | 播放队列、快捷键、Cinema 模式切换和 MV 画面生命周期 |
-| [backend/auto.py](../backend/auto.py) · [web/auto.js](../web/auto.js) · [web/auto-render.js](../web/auto-render.js) | 仅列出并演示 Standard 难度，按需读取皮肤和音效，按音频时钟调度击打 |
+| [backend/auto.py](../backend/auto.py) · [web/auto.js](../web/auto.js) · [web/auto-mods.js](../web/auto-mods.js) · [web/auto-render.js](../web/auto-render.js) | 仅列出并演示 Standard 难度，按需读取皮肤和音效，按音频时钟调度击打 |
 | [backend/ratings.py](../backend/ratings.py) · [web/auto-hud.js](../web/auto-hud.js) | 读取本地星级与计算缺失记录，绘制 Auto 计分、连击、准确率和血条 |
 | [web/motion.js](../web/motion.js) · [web/style.css](../web/style.css) | 导航、可见歌曲行、歌单调序、控件和弹窗过渡。遵循系统减少动态效果设置，与歌曲滚动和 MV 时间轴分别处理 |
 | [web/sr/](../web/sr/) · [tools/train_sr.py](../tools/train_sr.py) | WebGL 2 超分、两套随附权重和可选的离线训练工具 |
@@ -83,3 +83,5 @@ node --test "tests/test-*.cjs"
 运行 `python -m tests.compare_sr` 可在本地 MV 抽样帧上对比两档超分。测试将亮度降采样后重建，与原始帧比较并输出平均 PSNR，不保存视频帧。运行 `python tests/check_webgl.py` 可使用 Edge 对合成图案做逐像素验证。若要用合成样本重新训练高质量模型，安装 PyTorch 后运行 `python tools/train_sr.py --hq`。
 
 如需逐个检查曲库内 AVI、FLV 和 M4V 的首帧解码，可另行运行 `python -m tests.test_video_bridge`。测试会读取本地视频，不写出转换文件。
+
+普通播放速度与音高由 web/speed.js 保存。Auto 使用 setAuto 临时接管音频，包括元数据重新加载时的速度应用，退出时传入 null。Mod 星级请求通过 modStars 批量提交实际四维、镜像方向、HD、FL 和时钟倍率。backend/ratings.py 按谱面校验和及参数缓存，不再对已调整的四维重复套用 HR、EZ。

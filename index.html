@@ -67,8 +67,19 @@
 </section>
 <dialog id="autoPanel">
  <form method="dialog"><button aria-label="关闭">×</button></form>
- <h2>Auto · 选择难度</h2><p id="autoInfo"></p><div id="autoMaps"></div>
- <small>仅演示当前音频版本的 Standard 谱面。Shift + Tab 切换 HUD，空格跳过前奏或暂停，Esc 返回。</small>
+ <h2>Auto · 自动演示</h2><p id="autoInfo"></p>
+ <div class="autoSetup">
+  <section><h3>选择难度 <small id="autoRatingLabel">原始星级</small></h3><div id="autoMaps"></div></section>
+  <section>
+   <h3>Mods <button id="modsClear">清空</button></h3>
+   <div id="modChoices"></div>
+   <div class="modHead"><strong id="modSummary"></strong><button id="modsReset">恢复默认值</button></div>
+   <div id="modSettings"></div>
+   <small id="modHint"></small>
+  </section>
+ </div>
+ <div class="autoActions"><small>Shift + Tab 切换 HUD，空格跳过前奏或暂停，Esc 返回。</small>
+  <button id="autoStart" disabled>开始演示 ▶</button></div>
 </dialog>
 <button id="exitImmersion" hidden aria-label="退出 Cinema 模式" aria-keyshortcuts="Escape I"><span>单击画面或按 Esc 返回</span></button>
 <section id="mvStage" hidden aria-label="MV 播放器">
@@ -241,6 +252,7 @@
 <script src="web/player.js"></script>
 <script src="web/motion.js"></script>
 <script src="web/playlists.js"></script>
+<script src="web/auto-mods.js"></script>
 <script src="web/speed.js"></script>
 <script src="web/video.js"></script>
 <script src="web/catalogue.js"></script>

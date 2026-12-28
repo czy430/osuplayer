@@ -6,7 +6,12 @@ window.playbackSpeed=(()=>{
  if(!(rate>=.5&&rate<=2))rate=1
  const rounded=n=>String(Number(n.toFixed(2)))
  const shift=()=>follow?12*Math.log2(rate):0
+ let auto=null
  function apply(){
+  if(auto){
+   window.AutoMods.speed(audio,auto)
+   return
+  }
   audio.defaultPlaybackRate=rate
   audio.playbackRate=rate
   audio.preservesPitch=!follow
@@ -70,5 +75,5 @@ window.playbackSpeed=(()=>{
  audio.onloadedmetadata=()=>{apply();refresh()}
  apply()
  refresh()
- return {apply,refresh}
+ return {apply,refresh,setAuto(mods){auto=mods;apply()}}
 })()

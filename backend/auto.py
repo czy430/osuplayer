@@ -80,7 +80,7 @@ def skin_layers(selected):
     return layers
 
 
-def difficulty_files(request, index=None):
+def difficulty_files(request, index=None, profiles=None):
     folder = request['folder']
     if not folder or Path(folder).name != folder or ':' in folder or folder in ('.', '..'):
         raise ValueError
@@ -105,8 +105,17 @@ def difficulty_files(request, index=None):
             value = meta.get(field, '')
             if re.fullmatch(r'[1-9]\d{0,9}', value):
                 ids[key] = int(value)
-        if index is not None:
+        if profiles is not None:
+            if path.name not in profiles:
+                continue
+            ids.update(ratings.local(raw, {}, ratings.mod_profile(profiles[path.name])))
+        elif index is not None:
             ids.update(ratings.local(raw, index))
+        difficulty = fields(parts.get(b'difficulty', b''))
+        od = number(difficulty.get('OverallDifficulty'), 5, 0, 10)
+        ids.update(cs=number(difficulty.get('CircleSize'), 4, 0, 10),
+                   hp=number(difficulty.get('HPDrainRate'), 5, 0, 10),
+                   od=od, ar=number(difficulty.get('ApproachRate'), od, 0, 10))
         yield dict(**ids, key=path.name, name=meta.get('Version') or path.stem, mode=0,
                    count=objects.count(b'\n')), root, parts, general, objects
 
@@ -230,8 +239,6 @@ def texture_diameter(url):
 def chart(entry, folder, parts, general, raw, use_map, options=None):
     options = options or {}
     difficulty = fields(parts.get(b'difficulty', b''))
-    cs = number(difficulty.get('CircleSize'), 4, 1, 18)
-    ar = number(difficulty.get('ApproachRate', difficulty.get('OverallDifficulty')), 5, 0, 10)
     mult = number(difficulty.get('SliderMultiplier'), 1.4, .1, 10)
     tick_rate = number(difficulty.get('SliderTickRate'), 1, .1, 16)
     layers = skin_layers(skin()[0])
@@ -362,13 +369,13 @@ def chart(entry, folder, parts, general, raw, use_map, options=None):
             continue
     if not objects:
         raise ValueError
-    visual = dict(overlap=overlap, hp=number(difficulty.get('HPDrainRate'), 5, 0, 10))
+    visual = dict(overlap=overlap)
     visual['cursor'] = cursor_settings(cursor_folder)
     visual['circleDiameter'] = max(104, texture_diameter(images.get('hitcircle')),
                                    texture_diameter(images.get('hitcircleoverlay')))
     visual['stackLeniency'] = number(general.get('StackLeniency'), .7, 0, 1)
     visual.update(slider_colours)
-    return dict(**entry, **visual, cs=cs, ar=ar, objects=sorted(objects,key=lambda o:o['t']),
+    return dict(**entry, **visual, objects=sorted(objects,key=lambda o:o['t']),
                 samples=samples, images=images, colours=colours)
 
 
@@ -390,9 +397,17 @@ def background(folder, parts, general, video, storyboard):
     return result
 
 
-def variable_mp3(path):
+SEEK_FORMATS = {'.ogg': 'ogg', '.oga': 'ogg', '.opus': 'ogg', '.mp3': 'mp3'}
+
+
+def needs_seek_audio(path):
+    fmt = SEEK_FORMATS.get(path.suffix.lower())
+    # WebView2 can resume Ogg playback at a different sample after a seek.
+    if fmt == 'ogg':
+        with path.open('rb') as stream:
+            return stream.read(4) == b'OggS'
     # Xing and VBRI locate the byte stream only approximately on seek.
-    if path.suffix.lower() != '.mp3':
+    if fmt != 'mp3':
         return False
     with path.open('rb') as stream:
         header = stream.read(10)
@@ -430,6 +445,9 @@ def request(raw):
             return result
         if action == 'list':
             return dict(maps=[item[0] for item in difficulty_files(data, ratings.database(library.ROOT))])
+        if action == 'modStars' and isinstance(data.get('profiles'), dict):
+            return dict(stars={entry['key']: entry.get('stars')
+                               for entry, *_ in difficulty_files(data, profiles=data['profiles'])})
         if action == 'play':
             for item in difficulty_files(data):
                 if item[0]['key'] == data['key']:
@@ -437,7 +455,7 @@ def request(raw):
                     if data.get('preciseSeek'):
                         # Use only the audio validated against this difficulty and song ID.
                         track = library.asset(item[1], item[3]['AudioFilename'], library.AUDIO)
-                        if track and library.song_id(track) == data['id'] and variable_mp3(Path(track)):
+                        if track and library.song_id(track) == data['id'] and needs_seek_audio(Path(track)):
                             result['_seekSource'] = track
                     video, storyboard = data.get('video'), data.get('storyboard')
                     if video or storyboard:

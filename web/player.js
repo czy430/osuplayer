@@ -324,7 +324,7 @@ function resizeList(){
  listTop=box.scrollTop
  render(false,true)
 }
-if(window.ResizeObserver)new ResizeObserver(resizeList).observe($('list'))
+if(window.ResizeObserver)new ResizeObserver(()=>requestAnimationFrame(resizeList)).observe($('list'))
 else window.onresize=resizeList
 function center(animate=false,direction=0,expand=true,target=current,fallbackTop=null){
  const box=$('list'),rows=$('songRows')

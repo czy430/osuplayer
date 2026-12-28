@@ -161,6 +161,17 @@ window.AutoRender=(()=>{
     events.push({t,volume,files})
    }
   }
+  // Reflect the sampled path too, including slider ticks. Skin glyphs stay upright.
+  const {flipX,flipY}=chart.mods||{}
+  if(flipX||flipY){
+   for(const o of objects){
+    const points=o.path?[o,...o.path.points,...o.ticks]:[o]
+    for(const p of points){
+     if(flipX)p.x=512-p.x
+     if(flipY)p.y=384-p.y
+    }
+   }
+  }
   layoutStandard(objects,chart)
   events.sort((a,b)=>a.t-b.t)
   return {events,items:objects}
@@ -187,6 +198,7 @@ window.AutoRender=(()=>{
   return mix(position(prev,t),position(next,next.t),k*k*(3-2*k))
  }
  function scene(canvas,chart,items){
+  const {hidden,flashlight}=chart.mods||{}
   const ctx=canvas.getContext('2d'),images={},palette=chart.colours.length?chart.colours:['#ff76b0','#61dcff','#ffd779','#a497ff']
   const required=[],optional=[]
   let texturesChanged=true,lastTime,lastRise,lastRate
@@ -468,6 +480,9 @@ window.AutoRender=(()=>{
   function spinner(o,t){
    const progress=clamp((t-o.t)/Math.max(1,o.end-o.t)),angle=spinAngle(o,t)
    // The spinner uses screen-space skin units, independent of CircleSize.
+   const od=chart.od??5
+   const required=(o.end-o.t)/1000*(od<5?1.5+od*.2:2.5+(od-5)*.1)
+   const filled=clamp(angle/(2*Math.PI*Math.max(.5,required)))
    const scale=600/(768*1.18)
    ctx.translate(256,192)
    function layer(part,rotation=0,zoom=1,opacity=1,offset=0){
@@ -484,12 +499,12 @@ window.AutoRender=(()=>{
    }
    layer('background')
    if(images['spinner-metre']){
-    ctx.save();ctx.beginPath();ctx.rect(-512,254-508*progress,1024,508);ctx.clip()
+    ctx.save();ctx.beginPath();ctx.rect(-512,254-508*filled,1024,508);ctx.clip()
     layer('metre');ctx.restore()
    }
    if(!layer('circle',angle)){
     if(images['spinner-bottom']||images['spinner-top']||images['spinner-middle']||images['spinner-middle2']){
-     layer('glow',0,1,progress)
+     layer('glow',0,1,filled)
      layer('bottom',angle/3);layer('middle2',-angle/2)
      layer('top',angle);layer('middle')
     }else{
@@ -500,14 +515,14 @@ window.AutoRender=(()=>{
    if(!layer('approachcircle',0,1-progress)&&progress<1)
     circle(0,0,185*(1-progress),'#ffffffaa',2)
    layer('spin',0,1,clamp(1-(t-o.t)/300),135)
-   layer('clear',0,1,clamp((progress-.8)*10),-135)
+   layer('clear',0,1,clamp((filled-.98)*50),-135)
   }
   function standard(list,t,rate){
    ctx.save();ctx.translate(512,300);ctx.scale(1.18,1.18);ctx.translate(-256,-192)
    const r=radius,fadeIn=Math.min(400,lead*.55)
    const visible=list.filter(o=>o.t-t<lead)
    for(const o of bodies.keys())if(!visible.includes(o))bodies.delete(o)
-   for(const o of visible)if(o.link)guides(o,t)
+   if(!hidden)for(const o of visible)if(o.link)guides(o,t)
    // The list is newest first. Composite each complete object before earlier ones.
    for(const o of visible){
     const dt=o.t-t
@@ -517,7 +532,10 @@ window.AutoRender=(()=>{
     if(o.kind&8){
      ctx.globalAlpha*=clamp((Math.min(lead,400)-dt)/200)
      if(ctx.globalAlpha>0)spinner(o,t)
-    }else if(o.path)slider(o,t,dt,col(o))
+    }else if(o.path){
+     if(hidden)ctx.globalAlpha*=clamp((o.end-t)/(o.end-o.t+lead*.6))
+     slider(o,t,dt,col(o))
+    }
     ctx.restore()
     if(o.path){
      const point=position(o,o.end)
@@ -528,6 +546,7 @@ window.AutoRender=(()=>{
     const hit=clamp((t-o.t)/155)
     ctx.save()
     ctx.globalAlpha=clamp((lead-o.t+t)/fadeIn)*(1-hit)**2
+    if(hidden)ctx.globalAlpha=clamp((lead-dt)/(.4*lead))*clamp((dt/lead-.3)/.3)
     if(hit&&!o.path){
      const zoom=1+.34*(1-(1-hit)**3)
      ctx.translate(o.x,o.y);ctx.scale(zoom,zoom);ctx.translate(-o.x,-o.y)
@@ -540,12 +559,21 @@ window.AutoRender=(()=>{
    // Approach rings and cursor stay above all object bodies.
    for(const o of visible){
     const dt=o.t-t
-    if(o.kind&8||dt<=0)continue
+    if(o.kind&8||dt<=0||hidden&&o!==items[0])continue
     ctx.save()
     ctx.globalAlpha=clamp((lead-dt)/Math.min(2*fadeIn,lead))
     const size=r*(1+3*dt/lead)
     if(!part('approachcircle',o.x,o.y,size/r,col(o)))circle(o.x,o.y,size,col(o),2)
     ctx.restore()
+   }
+   if(flashlight){
+    const p=target(items,t),count=upper(items,t)
+    const size=count>=200?95:count>=100?120:145
+    const light=ctx.createRadialGradient(p.x,p.y,size*.72,p.x,p.y,size)
+    light.addColorStop(0,'rgba(0,0,0,0)');light.addColorStop(1,'black')
+    ctx.fillStyle=light
+    const extent=Math.max(canvas.width,canvas.height)/ctx.getTransform().a
+    ctx.fillRect(256-extent/2,192-extent/2,extent,extent)
    }
    cursor(t,rate)
    ctx.restore()

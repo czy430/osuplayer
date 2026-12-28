@@ -180,6 +180,9 @@ class Frames:
 
 
 async def send_seek_audio(ws, source):
+    demuxer = auto.SEEK_FORMATS.get(Path(source).suffix.lower())
+    if not demuxer:
+        return False
     # A PCM WAV has a constant byte stride. Keep the original sample rate,
     # channels and gapless trim, and discard the staging file after delivery.
     limit = 192 * 1024 * 1024
@@ -187,7 +190,7 @@ async def send_seek_audio(ws, source):
         target = Path(folder)/'track.wav'
         proc = await asyncio.create_subprocess_exec(
             FFMPEG, '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
-            '-f', 'mp3', '-i', source, '-map', '0:a:0', '-map_metadata', '-1',
+            '-f', demuxer, '-i', source, '-map', '0:a:0', '-map_metadata', '-1',
             '-c:a', 'pcm_s16le', '-fs', str(limit), str(target),
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

@@ -5,16 +5,18 @@ window.AutoPlay=(()=>{
  const {scene,prepare,upper,startTime}=window.AutoRender
  const controls=document.querySelectorAll('body > header,body > main,#playerBar')
  let session=0,frame,ctx,bus,playing=false,entering=false,noticeTimer,skinRevision=0
+ let updateStars=null,starTimer
+ const mods=window.AutoMods.setup(()=>updateStars?.()),begin=$('autoStart')
  const pending=new Set()
  let resetTiming=null
- function request(action,track={},key){
+ function request(action,track={},key,profiles){
   return new Promise((resolve,reject)=>{
    if(!window.videoBridge)return reject(Error('请通过桌面程序或启动脚本打开播放器'))
    const socket=new WebSocket(window.mvDecoder)
    const chunks=[]
    const timeout=setTimeout(()=>socket.close(),action==='choose'?300000:45000)
    socket.onopen=()=>socket.send(action==='stars'?'browse:'+JSON.stringify({query:String(key)}):
-     'auto:'+JSON.stringify({action,key,preview:true,id:track.id,folder:track.folder,source:source.checked?'skin':'map',
+     'auto:'+JSON.stringify({action,key,profiles,preview:true,id:track.id,folder:track.folder,source:source.checked?'skin':'map',
        preciseSeek:action==='play'&&trackSource(track)===track.audio,
        skinColours:$('skinColours').checked,ignoreMapSkin:$('ignoreMapSkin').checked,skinCursor:$('skinCursor').checked,
        video:$('autoVideo').checked,storyboard:$('autoStoryboard').checked}))
@@ -212,12 +214,16 @@ window.AutoPlay=(()=>{
   document.body.classList.remove('autoActive')
   applyMasterVolume()
   cancelAnimationFrame(frame);stopSounds();clearTimeout(noticeTimer)
+  window.playbackSpeed.setAuto(null)
   window.MV.background(null)
   $('autoCanvas').width=0
   $('openAuto').focus({preventScroll:true})
  }
  async function play(track,map){
   const token=++session
+  const selection=mods.value()
+  begin.disabled=true
+  panel.querySelector('.autoSetup').inert=true
   $('autoInfo').textContent='正在加载谱面和皮肤…'
   try{
    unlock()
@@ -231,6 +237,7 @@ window.AutoPlay=(()=>{
     }catch{ /* schedule() uses the built-in hit sound. */ }
    }))
    if(token!==session)return
+   Object.assign(data,selection)
    data.cursorSize=+$('cursorSize').value/100
    const {events,items}=prepare(data),click=clickSound()
    const draw=scene($('autoCanvas'),data,items)
@@ -241,9 +248,9 @@ window.AutoPlay=(()=>{
    if(data.wav){
     setTrackSource(track,data.wav)
     delete data.wav
-    window.playbackSpeed?.apply()
    }
    playing=true
+   window.playbackSpeed.setAuto(data.mods)
    applyMasterVolume()
    for(const el of controls)el.inert=true
    document.body.classList.add('autoActive')
@@ -315,7 +322,7 @@ window.AutoPlay=(()=>{
     entering=false
     stage.classList.remove('entering')
     stage.style.removeProperty('--entry-dim')
-    message('Auto  ·  Shift + Tab 隐藏界面　Esc 返回')
+    message('Auto  ·  '+$('modSummary').textContent+'  ·  Shift + Tab 隐藏界面　Esc 返回')
     start()
     frame=requestAnimationFrame(render)
    }
@@ -325,6 +332,11 @@ window.AutoPlay=(()=>{
    if(token!==session)return
    if(panel.open)$('autoInfo').textContent=e.message
    else{exit();toast(e.message)}
+  }finally{
+   if(token===session){
+    panel.querySelector('.autoSetup').inert=false
+    begin.disabled=false
+   }
   }
  }
  const starCache=new Map()
@@ -348,49 +360,97 @@ window.AutoPlay=(()=>{
   const fallback=Number(track.setId||track.folder?.match(/^([1-9]\d{0,9})(?:\s|$)/)?.[1])
   const groups=new Map()
   maps.sort((a,b)=>(a.stars??Infinity)-(b.stars??Infinity)||a.count-b.count)
+  let selected
+  function select(button,map){
+   if(selected===button)return
+   selected?.setAttribute('aria-pressed','false')
+   selected=button
+   button.setAttribute('aria-pressed','true')
+   mods.select(map)
+   begin.disabled=false
+   begin.onclick=()=>play(track,map)
+  }
   const rows=maps.map(map=>{
    const id=map.setId||fallback
-   const button=document.createElement('button'),tag=document.createElement('b'),rating=document.createElement('span')
-   tag.textContent='osu!'
-   rating.className='rating unknown'
+   const button=document.createElement('button'),rating=document.createElement('span')
    const local=Number.isFinite(map.stars)
-   rating.textContent=local?'★ '+map.stars.toFixed(2):id?'查询中…':'暂无星级'
-   rating.classList.toggle('unknown',!local)
-   rating.title=map.starSource||''
-   button.append(tag,map.name,rating)
-   button.onclick=()=>play(track,map)
+   rating.className='rating'
+   button.append(map.name,rating)
+   button.setAttribute('aria-pressed','false')
+   button.onclick=()=>select(button,map)
+   button.ondblclick=()=>{if(!begin.disabled)begin.click()}
    box.append(button)
-   const item={map,button,rating,stars:map.stars??null}
+   const item={map,button,rating,base:map.stars??null,pending:!!id&&!local}
    if(!local&&Number.isInteger(id)&&id>0){
     if(!groups.has(id))groups.set(id,[])
     groups.get(id).push(item)
    }
    return item
   })
-  info.textContent=maps.length?title:'此音频没有可演示的谱面'
-  // Keep every local difficulty playable even if the network is slow or offline.
+  if(!rows.length){info.textContent='此音频没有可演示的谱面';return}
+  const live=()=>token===session&&panel.open
+  let revision=0,modified=false
+  function show(stars=null){
+   const focus=document.activeElement
+   let missing=false
+   for(const row of rows){
+    const {map,rating}=row
+    const value=stars?stars[map.key]:row.base
+    const valid=Number.isFinite(value)
+    row.stars=valid?value:null
+    if(!valid)missing=true
+    rating.classList.toggle('unknown',!valid)
+    rating.textContent=valid?'★ '+value.toFixed(2):stars?'无法计算':row.pending?'查询中…':'暂无星级'
+    rating.title=stars?'Mod 星级 · 本地计算'+(row.base==null?'':' · 原始 ★ '+row.base.toFixed(2)):map.starSource||''
+   }
+   info.textContent=title+(stars&&missing?' · 部分星级无法计算，请检查 rosu-pp-py':' · 星级从低到高')
+   rows.sort((a,b)=>(a.stars??Infinity)-(b.stars??Infinity)||a.map.count-b.map.count)
+   if(rows.some((r,i)=>box.children[i]!==r.button)){
+    box.replaceChildren(...rows.map(row=>row.button))
+    if(box.contains(focus))focus.focus({preventScroll:true})
+    if(selected.offsetTop<box.scrollTop||selected.offsetTop+selected.offsetHeight>box.scrollTop+box.clientHeight)
+     box.scrollTop=selected.offsetTop-(box.clientHeight-selected.offsetHeight)/2
+   }
+  }
+  updateStars=()=>{
+   if(!live())return
+   clearTimeout(starTimer)
+   const id=++revision,profiles=mods.profiles(maps)
+   modified=!!profiles
+   $('autoRatingLabel').textContent=modified?'Mod 星级':'原始星级'
+   if(!modified){show();return}
+   info.textContent=title+' · 正在计算 Mod 星级…'
+   for(const row of rows)row.rating.textContent='…'
+   starTimer=setTimeout(async()=>{
+    if(!live()||id!==revision)return
+    let stars={}
+    try{stars=(await request('modStars',track,null,profiles)).stars||{}}catch{}
+    if(live()&&id===revision)show(stars)
+   },120)
+  }
+  select(rows[0].button,rows[0].map)
+  // Official fallback supplies only unmodified stars. Never replace a mod result.
   for(const [id,items] of groups){
    let remote=[]
    try{remote=await ratings(id)}catch{}
-   if(token!==session||!panel.open)return
+   if(!live())return
    for(const row of items){
-    row.stars=starOf(row.map,remote)
-    if(row.stars!==null)row.rating.title='osu! 官网'
-    row.rating.textContent=row.stars===null?'暂无星级':'★ '+row.stars.toFixed(2)
-    row.rating.classList.toggle('unknown',row.stars===null)
+    row.pending=false
+    row.base=starOf(row.map,remote)
+    if(row.base!==null)row.map.starSource='osu! 官网'
    }
+   if(!modified)show()
   }
-  if(!maps.length||token!==session||!panel.open)return
-  const count=rows.filter(row=>row.stars!==null).length
-  info.textContent=title+(count?' · 星级从低到高':' · 暂无星级')
-  const focus=document.activeElement
-  rows.sort((a,b)=>(a.stars??Infinity)-(b.stars??Infinity)||a.map.count-b.map.count)
-  box.replaceChildren(...rows.map(row=>row.button))
-  if(box.contains(focus))focus.focus({preventScroll:true})
  }
  async function open(){
   if(!current||!active(current).hasStandard||playing||window.MV.visible()||document.body.classList.contains('immersive'))return
   const track=active(current),token=++session
+  panel.querySelector('.autoSetup').inert=false
+  begin.disabled=true
+  begin.onclick=null
+  updateStars=null
+  $('autoRatingLabel').textContent='原始星级'
+  mods.select(null)
   $('autoMaps').replaceChildren()
   $('autoInfo').textContent='正在查找当前音频的谱面…'
   panel.showModal()
@@ -400,7 +460,12 @@ window.AutoPlay=(()=>{
    await populate(maps,track,token)
   }catch(e){if(token===session)$('autoInfo').textContent=e.message}
  }
- panel.onclose=()=>{if(!playing&&!panel.open)session++}
+ panel.onclose=()=>{
+  if(panel.open)return
+  clearTimeout(starTimer)
+  updateStars=null
+  if(!playing)session++
+ }
  $('openAuto').onclick=open
  $('autoCanvas').onclick=()=>{if(!entering){unlock();toggle()}}
  function key(e){

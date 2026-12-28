@@ -53,6 +53,32 @@ SliderMultiplier:1
     def request(self, action='play', key='0.osu', **options):
         return auto.request(json.dumps({**self.track, 'action':action, 'key':key, **options}))
 
+    def test_mod_preview_uses_playable_difficulty(self):
+        chart = self.folder/'0.osu'
+        chart.write_text(chart.read_text('utf8').replace('CircleSize:4',
+                         'CircleSize:0\nHPDrainRate:6\nOverallDifficulty:8.5'), 'utf8')
+        for data in (self.request('list')['maps'][0], self.request()):
+            self.assertEqual((data['cs'], data['ar'], data['hp'], data['od']), (0, 8.5, 6, 8.5))
+
+    def test_mod_stars_match_selected_standard_chart(self):
+        try:
+            import rosu_pp_py as pp
+        except ImportError:
+            self.skipTest('optional rosu-pp-py missing')
+        profile = dict(cs=5.2, ar=7, hp=7, od=7, mods=dict(rate=1.5, flipY=True))
+        profiles = dict.fromkeys(['0.osu', '1.osu', '../bad.osu'], profile)
+        raw = (self.folder/'0.osu').read_bytes()
+        beatmap = pp.Beatmap(bytes=raw)
+        for speed in (1.5, 1.25, 1.5):
+            profile['mods']['rate'] = speed
+            stars = self.request('modStars', profiles=profiles)['stars']
+            self.assertEqual(list(stars), ['0.osu'])
+            expected = pp.Difficulty(mods='HRDT', clock_rate=speed).calculate(beatmap)
+            self.assertAlmostEqual(stars['0.osu'], expected.stars, places=5)
+        self.assertEqual(self.request('modStars', profiles=profiles, id='wrong')['stars'], {})
+        profile['cs'] = 20
+        self.assertIn('error', self.request('modStars', profiles=profiles))
+
     def test_standard_only_and_timing(self):
         self.assertEqual([m['key'] for m in self.request('list')['maps']], ['0.osu'])
         for mode in (1, 2, 3):
@@ -192,6 +218,20 @@ SliderMultiplier:1
             self.assertNotIn('_seekSource', self.request())
             self.assertEqual(self.request(preciseSeek=True)['_seekSource'],str(path))
             self.assertNotIn('_seekSource', self.request(preciseSeek=True,id='wrong'))
+
+    def test_seek_audio_for_selected_ogg(self):
+        chart = self.folder/'0.osu'
+        template = chart.read_text('utf8')
+        for name in ('a.ogg', 'a.OGA', 'a.opus'):
+            path = self.folder/name
+            chart.write_text(template.replace('a.mp3', name), 'utf8')
+            self.track['id'] = library.song_id(str(path))
+            path.write_bytes(b'invalid')
+            self.assertNotIn('_seekSource', self.request(preciseSeek=True))
+            path.write_bytes(b'OggS')
+            self.assertNotIn('_seekSource', self.request())
+            self.assertEqual(self.request(preciseSeek=True)['_seekSource'], str(path))
+            self.assertNotIn('_seekSource', self.request(preciseSeek=True, id='wrong'))
 
     def test_audio_source(self):
         (self.folder/'normal-hitnormal.wav').write_bytes(b'map')

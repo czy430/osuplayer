@@ -1,4 +1,4 @@
-"""Read native no-mod ratings from stable, keyed by the exact .osu checksum."""
+"""Read stable ratings and calculate Auto difficulty profiles for local charts."""
 from functools import lru_cache
 import hashlib
 import math
@@ -114,11 +114,36 @@ def database(root):
 _calculated = {}
 
 
-def local(raw, index):
+def mod_profile(profile):
+    if not isinstance(profile, dict) or not isinstance(profile.get('mods'), dict):
+        raise ValueError
+    mods = profile['mods']
+    rate = float(mods['rate'])
+    stats = tuple(float(profile[k]) for k in ('cs', 'ar', 'hp', 'od'))
+    if not .5 <= rate <= 2 or not all(0 <= v <= 10 for v in stats):
+        raise ValueError
+    return (rate, *stats, *(bool(mods.get(k)) for k in ('hidden', 'flashlight', 'flipX', 'flipY')))
+
+
+def difficulty(pp, profile):
+    if not profile:
+        return pp.Difficulty()
+    rate, cs, ar, hp, od, hd, fl, x, y = profile
+    mods = [name for name, enabled in (('HD', hd), ('FL', fl)) if enabled]
+    if x or y:
+        # MR defaults to horizontal. The other axes use the lazer reflection setting.
+        mods.append(dict(acronym='MR', settings={'reflection': '2' if x else '1'}) if y else 'MR')
+    # Auto already applied HR/EZ and combined both reflections. Pass pre-clock
+    # stats so the clock scales AR and OD exactly once, including custom rates.
+    return pp.Difficulty(mods=mods, clock_rate=rate, cs=cs, ar=ar, hp=hp, od=od)
+
+
+def local(raw, index, profile=None):
     checksum = hashlib.md5(raw, usedforsecurity=False).hexdigest().encode('ascii')
-    if checksum in index:
+    if profile is None and checksum in index:
         return dict(stars=index[checksum], starSource='osu!.db')
-    if checksum not in _calculated:
+    key = (checksum, profile)
+    if key not in _calculated:
         try:
             import rosu_pp_py as pp
         except (ImportError, OSError):
@@ -127,12 +152,12 @@ def local(raw, index):
             beatmap = pp.Beatmap(bytes=raw)
             if beatmap.is_suspicious():
                 return {}
-            stars = pp.Difficulty().calculate(beatmap).stars
+            stars = difficulty(pp, profile).calculate(beatmap).stars
             if not math.isfinite(stars) or stars < 0:
                 return {}
         except (pp.ParseError, pp.ArgsError, pp.ConvertError, ValueError, TypeError, RuntimeError, OverflowError):
             return {}
         if len(_calculated) >= 4096:
             _calculated.clear()
-        _calculated[checksum] = stars
-    return dict(stars=_calculated[checksum], starSource='本地计算')
+        _calculated[key] = stars
+    return dict(stars=_calculated[key], starSource='本地计算')

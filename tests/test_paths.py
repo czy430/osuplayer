@@ -11,6 +11,8 @@ from backend.imports import Importer
 
 class DirectoryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.enterContext(patch.object(library.lazer, 'locate', return_value=None))
+        self.enterContext(patch.object(paths, 'installations', return_value=[]))
         tmp = self.enterContext(TemporaryDirectory())
         self.base = Path(tmp).resolve()
         self.root = self.base / 'Songs'
@@ -32,7 +34,7 @@ class DirectoryTests(unittest.IsolatedAsyncioTestCase):
     def test_choosers_do_not_inherit_desktop_shutdown_pipe(self):
         with patch.object(subprocess, 'run') as run:
             run.return_value.stdout = b''
-            for kind in ('songs', 'downloads', 'skin', 'collection'):
+            for kind in ('songs', 'lazer', 'library', 'downloads', 'skin', 'collection'):
                 with self.subTest(kind=kind):
                     self.assertIsNone(paths.choose(kind, self.root))
                     self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)

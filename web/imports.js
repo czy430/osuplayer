@@ -1,5 +1,6 @@
 ;(()=>{
- $('songsFolder').textContent=window.osuLibrary?.root||'请使用 osu-player.cmd 启动'
+ $('songsFolder').textContent=window.osuLibrary?.root||'未检测到'
+ $('lazerFolder').textContent=window.osuLibrary?.lazer||'未检测到'
  const keep=$('keepPackages')
  keep.checked=prefs.keepPackages==='1'
  function policy(){
@@ -9,7 +10,7 @@
  policy()
  if(!window.videoBridge)return
  const socket=new WebSocket(window.mvDecoder)
- const actions={refresh:'rebuild',scanPackages:'scan',catalogueImport:'scan',changeSongs:'songs',changeDownloads:'downloads'}
+ const actions={changeLazer:'lazer',refresh:'rebuild',scanPackages:'scan',catalogueImport:'scan',changeSongs:'songs',changeDownloads:'downloads'}
  function disable(value){
   for(const id of Object.keys(actions))$(id).disabled=value
   keep.disabled=value
@@ -47,7 +48,8 @@
  socket.onmessage=event=>{
   const data=JSON.parse(event.data)
   $('importFolder').textContent=data.folder
-  $('songsFolder').textContent=data.songs
+  $('songsFolder').textContent=data.songs||'未检测到'
+  $('lazerFolder').textContent=data.lazer||'未检测到'
   $('catalogueImport').title='检测 '+data.folder+' 中的 .osz 文件'
   status(data.status)
   $('importLog').replaceChildren(...data.log.map(message=>{

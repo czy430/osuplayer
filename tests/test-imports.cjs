@@ -61,3 +61,13 @@ update()
 scripts[1].onload()
 assert.equal(loads,2)
 assert.equal($('refresh').disabled,false)
+
+assert.equal($('lazerFolder').textContent,'未检测到')
+$('changeLazer').onclick()
+assert.equal(sent.at(-1),'imports:lazer')
+state.lazer='LazerData'
+state.songs=''
+update()
+assert.equal($('songsFolder').textContent,'未检测到')
+assert.equal($('lazerFolder').textContent,'LazerData')
+assert.equal($('changeLazer').disabled,false)

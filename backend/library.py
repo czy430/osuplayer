@@ -1,5 +1,5 @@
 from pathlib import Path
-from . import mv_index, paths
+from . import mv_index, paths, lazer
 import unicodedata, math, subprocess, shutil
 from collections import Counter
 import hashlib, os, re, json, csv, concurrent.futures
@@ -14,6 +14,23 @@ FIELDS = ('Title','Artist','TitleUnicode','ArtistUnicode','Source','Tags')
 AUDIO = {'.mp3','.ogg','.wav','.m4a','.aac','.flac','.opus','.oga','.wma','.mp4','.webm'}
 IMAGE = {'.jpg','.jpeg','.png','.bmp','.webp','.gif','.jfif'}
 
+def lazer_source():
+    # The selection and the songs are committed together by replacing the index.
+    try:
+        with INDEX.open(encoding='utf8') as stream:
+            header = stream.read(8192).partition(', "songs":')[0]
+        value = json.loads(header.removeprefix('window.osuLibrary=')+'}').get('lazer')
+        if value and Path(value).is_absolute():
+            return Path(value)
+    except (ValueError, OSError, TypeError):
+        pass
+    return None
+
+
+def media_path(path):
+    return (ROOT_REAL is not None and path.is_relative_to(ROOT_REAL)) or path.is_relative_to(CACHE/'lazer')
+
+
 def asset(folder, value, extensions):
     value = value.strip().strip('"').replace('\\','/')
     if not value or ':' in value or value.startswith('/') or '..' in value.split('/'):
@@ -22,7 +39,7 @@ def asset(folder, value, extensions):
     if path.suffix.lower() not in extensions and path.name.lower() not in extensions and not (extensions is AUDIO and path.suffix.lower()=='.727'):
         return ''
     try:
-        if path.is_file() and path.resolve().is_relative_to(ROOT_REAL):
+        if path.is_file() and media_path(path.resolve()):
             if path.suffix.lower()=='.727':
                 with path.open('rb') as stream:
                     if stream.read(4)!=b'OggS': return ''
@@ -36,20 +53,34 @@ ROOT_REAL = ROOT.resolve() if ROOT else None
 def set_root(folder):
     global ROOT, ROOT_REAL
     ROOT = folder
-    ROOT_REAL = folder.resolve()
+    ROOT_REAL = folder.resolve() if folder else None
+
 
 def prepare():
+    saved = paths.read()
+    source = lazer.locate()
+    # Older builds kept a manually chosen lazer directory only in library.js.
+    previous = lazer_source()
+    migrate = 'lazer' not in saved and previous != source and lazer.available(previous)
+    if migrate:
+        source = previous
     if not ROOT or not ROOT.is_dir():
-        selected = paths.choose('songs')
+        set_root(paths.songs())
+    if not ROOT and not source:
+        selected = paths.choose('library')
         if not selected:
             return False
-        set_root(selected)
-    if paths.read().get('songs') != ROOT:
-        paths.save(ROOT, paths.downloads())
+        if lazer.available(selected):
+            source = selected
+        else:
+            set_root(selected)
+    if migrate or not saved or saved.get('songs') != ROOT or (not ROOT and saved.get('lazer') != source):
+        paths.save(ROOT, paths.downloads(), source)
     return True
 
+
 def ensure_index(stage=None):
-    first_run = not paths.read().get('songs')
+    first_run = not paths.read()
     if not prepare():
         return False
     if first_run or not index_matches():
@@ -61,8 +92,10 @@ def ensure_index(stage=None):
 def index_matches():
     try:
         with INDEX.open(encoding='utf8') as stream:
-            prefix = 'window.osuLibrary=' + json.dumps(dict(root=str(ROOT), schema=INDEX_VERSION), ensure_ascii=False)[:-1] + ','
-            return stream.read(len(prefix)) == prefix
+            prefix = 'window.osuLibrary=' + json.dumps(dict(root=str(ROOT or ''), schema=INDEX_VERSION), ensure_ascii=False)[:-1] + ','
+            matches = stream.read(len(prefix)) == prefix
+        previous = lazer_source()
+        return matches and (not previous or previous == lazer.locate())
     except (OSError, UnicodeError):
         return False
 
@@ -272,8 +305,15 @@ def index_durations(entries, stage=None):
     tmp.write_text(json.dumps(updated), encoding='utf8')
     tmp.replace(cache_path)
 
-def scan(progress, stage=None):
-    folders = sorted(p for p in ROOT.iterdir() if not p.name.startswith('.osu-import-')
+def scan(progress, stage=None, source=...):
+    previous = lazer_source()
+    automatic = source is ...
+    if automatic:
+        source = lazer.locate()
+    stable = ROOT if ROOT and ROOT.is_dir() else None
+    if not stable and not source:
+        raise lazer.LazerError('未找到谱面目录，请在设置中选择目录')
+    folders = sorted(p for p in (stable.iterdir() if stable else ()) if not p.name.startswith('.osu-import-')
                      and p.is_dir() and p.resolve().is_relative_to(ROOT_REAL))
     rows = []
     maps = errors = 0
@@ -284,6 +324,28 @@ def scan(progress, stage=None):
             maps += n
             errors += e
             progress(i,len(folders))
+    extra = {}
+    additions = []
+    if source:
+        known = {r['setId'] for r in rows if r.get('setId')}
+        try:
+            additions, skipped = lazer.materialize(source, CACHE/'lazer', known, progress)
+        except (lazer.LazerError, OSError) as exc:
+            if not automatic or not rows or previous:
+                raise
+            extra['scanWarning'] = str(exc)
+            source = None
+    if source:
+        initial = len(rows)
+        for folder in additions:
+            songs, n, e = scan_set(folder)
+            for song in songs:
+                song['lazer'] = True
+            rows.extend(songs)
+            maps += n
+            errors += e
+        extra = dict(lazer=str(source), lazerSongs=len(rows)-initial, lazerSkipped=skipped)
+        folders.extend(additions)
     link_versions(rows, stage)
     if stage:
         stage('duration', 0, len(rows))
@@ -296,10 +358,15 @@ def scan(progress, stage=None):
         row['audio']=Path(audio).as_uri()
         row['cover']=Path(row['bg']).as_uri() if row['bg'] else ''
         del row['bg']
-    result = dict(root=str(ROOT),schema=INDEX_VERSION,songs=rows,maps=maps,errors=errors,folders=len(folders))
+    result = dict(root=str(stable or ''),schema=INDEX_VERSION,**extra,songs=rows,maps=maps,errors=errors,folders=len(folders))
     tmp = INDEX.with_suffix('.tmp')
     tmp.write_text('window.osuLibrary='+json.dumps(result,ensure_ascii=False),encoding='utf8')
     tmp.replace(INDEX)
+    if previous or source:
+        try:
+            lazer.release(CACHE/'lazer', set(additions))
+        except (OSError, RuntimeError):
+            pass  # The new index has already been committed.
     return result
 
 if __name__=='__main__':

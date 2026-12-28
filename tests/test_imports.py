@@ -14,6 +14,7 @@ from backend import imports, library, video_bridge
 
 class ImportTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.enterContext(patch.object(library.lazer, "locate", return_value=None))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name).resolve()

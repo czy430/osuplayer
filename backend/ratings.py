@@ -98,6 +98,8 @@ def _load(file, size, modified):
 
 
 def database(root):
+    if not root:
+        return {}
     try:
         file = root.parent/'osu!.db'
         if not file.is_file():

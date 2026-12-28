@@ -463,7 +463,7 @@ function info(){
   for(const [index,v] of versions.entries()){
    const option=document.createElement('option')
    option.value=v.id
-   option.textContent='版本 '+(index+1)+'/'+versions.length+' · '+v.folder+' · '+(v.mv?'MV · ':'')+(v.duration?clock(v.duration)+' · ':'')+bpmText(v)+' · '+v.format
+   option.textContent='版本 '+(index+1)+'/'+versions.length+' · '+(v.lazer?'osu!lazer':v.folder)+' · '+(v.mv?'MV · ':'')+(v.duration?clock(v.duration)+' · ':'')+bpmText(v)+' · '+v.format
    option.title=difficulty(v)
    variant.append(option)
   }
@@ -710,7 +710,7 @@ function load(){
   }
  }
  for(const s of songs){
-  s.text=[s,...s.alternates||[]].map(v=>[v.Title,v.TitleUnicode,v.Artist,v.ArtistUnicode,v.Tags,v.Source,v.folder,...(v.versions||[]),bpmText(v)].join(' ')).join(' ').toLowerCase()
+  s.text=[s,...s.alternates||[]].map(v=>[v.Title,v.TitleUnicode,v.Artist,v.ArtistUnicode,v.Tags,v.Source,v.folder,v.lazer?'osu!lazer':'',...(v.versions||[]),bpmText(v)].join(' ')).join(' ').toLowerCase()
   for(const id of s.aliases||[]){
    if(fav.delete(id))fav.add(s.id)
    if(prefs.lastSong===id){

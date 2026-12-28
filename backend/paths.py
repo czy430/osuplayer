@@ -17,15 +17,22 @@ def read():
     try:
         data = json.loads(CONFIG.read_text('utf8'))
         return {k: Path(v) for k, v in data.items()
-                if k in ('songs', 'downloads') and isinstance(v, str) and Path(v).is_absolute()}
+                if k in ('songs', 'downloads', 'lazer') and isinstance(v, str) and Path(v).is_absolute()}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
-def save(root, folder):
+def save(root, folder, lazer=...):
+    if lazer is ...:
+        lazer = read().get('lazer')
+    data = {'downloads': str(folder)}
+    if root:
+        data['songs'] = str(root)
+    if lazer:
+        data['lazer'] = str(lazer)
     CONFIG.parent.mkdir(exist_ok=True, parents=True)
     tmp = CONFIG.with_suffix('.tmp')
-    tmp.write_text(json.dumps(dict(songs=str(root), downloads=str(folder)), ensure_ascii=False), 'utf8')
+    tmp.write_text(json.dumps(data, ensure_ascii=False), 'utf8')
     tmp.replace(CONFIG)
 
 
@@ -78,8 +85,8 @@ def beatmaps(directory):
 
 def songs():
     saved = read().get('songs')
-    if saved:
-        return saved if saved.is_dir() else None
+    if saved and saved.is_dir():
+        return saved
     for folder in dict.fromkeys(installations()):
         if (folder / 'osu!.exe').is_file():
             root = beatmaps(folder)
@@ -106,7 +113,7 @@ def choose(kind, initial=None):
         if not path.is_file() or path.suffix.lower() != '.db':
             raise ValueError('请选择 collection.db 文件')
         return path
-    if kind == 'songs' and (path / 'osu!.exe').is_file():
+    if kind in ('songs', 'library') and (path / 'osu!.exe').is_file():
         path = beatmaps(path).resolve(strict=True)
     if not path.is_dir():
         raise NotADirectoryError
@@ -120,6 +127,10 @@ def dialog(kind, initial):
     window.withdraw()
     window.attributes('-topmost', True)
     title = '选择 osu!stable 谱面文件夹（通常为 Songs）' if kind=='songs' else '选择包含 .osz 的下载文件夹'
+    if kind == 'library':
+        title = '选择 stable 的 Songs 目录或 lazer 的数据目录'
+    if kind == 'lazer':
+        title = '选择 osu!lazer 数据目录（包含 client.realm 和 files）'
     if kind == 'skin':
         title = '选择皮肤文件夹（包含 skin.ini 或皮肤素材）'
     if kind == 'collection':

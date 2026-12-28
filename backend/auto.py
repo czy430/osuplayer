@@ -37,6 +37,8 @@ def number(value, default, low, high):
 
 
 def game_skin():
+    if not library.ROOT:
+        return None
     for home in dict.fromkeys([library.ROOT.parent, *paths.installations()]):
         if home != library.ROOT.parent and paths.beatmaps(home).resolve() != library.ROOT_REAL:
             continue
@@ -65,7 +67,7 @@ def skin():
 def skin_layers(selected):
     """Use only the chosen skin and the first installed default skin."""
     layers = [selected] if selected else []
-    roots = [library.ROOT.parent/'Skins']
+    roots = [library.ROOT.parent/'Skins'] if library.ROOT else []
     if selected:
         roots.append(selected.parent)
     roots.extend(home/'Skins' for home in paths.installations())
@@ -84,8 +86,13 @@ def difficulty_files(request, index=None, profiles=None):
     folder = request['folder']
     if not folder or Path(folder).name != folder or ':' in folder or folder in ('.', '..'):
         raise ValueError
-    root = library.ROOT / folder
-    if root.resolve().parent != library.ROOT_REAL:
+    base = library.ROOT
+    if re.fullmatch(r'lazer-[0-9a-f]{32}-[0-9a-f]{16}', folder) and library.lazer_source():
+        base = library.CACHE/'lazer'
+    if base is None:
+        raise ValueError
+    root = base / folder
+    if root.resolve().parent != base.resolve():
         raise ValueError
     for path in sorted(root.glob('*.osu')):
         if path.resolve().parent != root.resolve() or path.stat().st_size > 32*1024*1024:

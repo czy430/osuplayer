@@ -85,3 +85,9 @@ node --test "tests/test-*.cjs"
 如需逐个检查曲库内 AVI、FLV 和 M4V 的首帧解码，可另行运行 `python -m tests.test_video_bridge`。测试会读取本地视频，不写出转换文件。
 
 普通播放速度与音高由 web/speed.js 保存。Auto 使用 setAuto 临时接管音频，包括元数据重新加载时的速度应用，退出时传入 null。Mod 星级请求通过 modStars 批量提交实际四维、镜像方向、HD、FL 和时钟倍率。backend/ratings.py 按谱面校验和及参数缓存，不再对已调整的四维重复套用 HR、EZ。
+
+### lazer 数据源
+
+[backend/lazer.py](../backend/lazer.py) 使用游戏安装目录中的 Realm 和 CoreCLR，在短生命周期子进程中只读打开 client.realm 的临时副本。参考 [ppy 文件存储说明](https://github.com/ppy/osu/wiki/User-file-storage)。目录选择仅用于读取数据，不从所选目录加载动态库。首次建库自动检测目录，也可以在设置中手动更改。
+
+索引通过 library.js 统一替换。找不到 lazer 目录时不加载 Realm。链接目录的 .links 记录文件标识，以便移除过期链接。测试使用隔离的谱面目录、数据库副本和缓存，不在日常播放器中切换此选项。

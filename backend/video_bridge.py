@@ -316,7 +316,7 @@ class Bridge:
                     if source not in self.videos:
                         raise ValueError('unknown video')
                     path=Path(url2pathname(source[5:])).resolve(strict=True)
-                    if not path.is_relative_to(library.ROOT_REAL) or path.suffix.lower() not in VIDEO:
+                    if not library.media_path(path) or path.suffix.lower() not in VIDEO:
                         raise ValueError('invalid video')
                     frames=decoder(path)
                     # Old clients and sparse timestamp-based AVIs retain their 30 Hz clock.

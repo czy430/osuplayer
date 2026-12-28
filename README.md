@@ -1,8 +1,8 @@
 # osu!player
 
-osu!player 是一款 Windows 桌面音乐播放器，直接读取本机 **osu!stable** 的 Songs 文件夹。你可以按歌曲浏览谱面、导入收藏夹、观看 MV，或用自己的皮肤观看 Standard 谱面的自动演示。本地听歌无需启动游戏、登录或联网。
+osu!player 是一款 Windows 桌面音乐播放器，自动识别本机的 [osu!stable 和 osu!lazer 曲库](docs/guide.md#本地目录)。你可以按歌曲浏览谱面、导入收藏夹、观看 MV，或用自己的皮肤观看 Standard 谱面的自动演示。本地听歌无需启动游戏、登录或联网。
 
-**[下载 v1.1.1 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.1/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.1.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
+**[下载 v1.1.2 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.2/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.2.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
 
 ## 选择播放方式
 
@@ -13,7 +13,7 @@ osu!player 是一款 Windows 桌面音乐播放器，直接读取本机 **osu!st
 | 从头看一部 MV | 歌曲详情的 MV 按钮 | 暂停原歌曲，退出时按设置恢复原歌曲或保留当前进度 |
 | 观看谱面自动演示 | **A** 进入 Auto | 选择 Standard 难度后从头演示，退出时保留播放进度 |
 
-**升级至 v1.1.1**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。从 v1.0.0 升级时会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
+**升级至 v1.1.2**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。从 v1.0.0 升级时会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
 
 ## 第一次运行
 
@@ -40,7 +40,7 @@ python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306"
 ### 建立曲库，播放第一首歌
 
 1. 双击 **osu! player.exe**。首次建库会显示依赖检查结果。缺少组件时按提示安装并重新检查，改动 PATH 后请重启播放器。
-2. 程序会查找 osu!stable。若需要手动指定目录，选择包含各谱面集文件夹的 **Songs**，不要选某一首歌的目录。
+2. 程序自动查找曲库。需要手动指定时，可选择 stable 的 **Songs** 文件夹或包含 **client.realm** 和 **files** 的 lazer 数据目录。
 3. 等待扫描、整理版本和读取时长。各阶段分别统计文件夹或音频记录，同曲合并后列表数量可能更少。下次启动会复用索引。
 4. 按 **/** 输入歌名、歌手、来源、难度或标签，按 **Esc** 保留筛选结果，点击歌曲播放。也可以按 **F2** 随机挑选，按 **Enter** 确认。
 

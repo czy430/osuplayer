@@ -113,7 +113,7 @@ sealed partial class Player
         int pct=total>0?(int)(100.0*done/total):0;
         string count=done.ToString("N0")+" / "+total.ToString("N0");
         switch(parts[1]){
-            case "locate": ShowProgress("正在查找谱面目录…",3,"如果弹出目录选择窗口，请选择 osu! 的 Songs 文件夹");break;
+            case "locate": ShowProgress("正在查找谱面目录…",3,"请选择 stable 的 Songs 目录或 lazer 的数据目录");break;
             case "maps": ShowProgress("扫描谱面集    "+count,5+pct*55/100,"正在读取谱面、背景和 Storyboard");break;
             case "versions": ShowProgress("整理歌曲版本    "+count,60+pct/10,"正在合并同一首歌的不同音频版本");break;
             case "duration": ShowProgress("读取音频时长    "+count,70+pct/4,"首次建立大型曲库可能需要几分钟");break;

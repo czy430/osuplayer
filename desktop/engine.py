@@ -89,6 +89,9 @@ async def serve():
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--diagnose']:
         sys.exit(diagnose())
+    elif sys.argv[1:2] == ['--lazer-reader']:
+        from backend import lazer
+        sys.exit(lazer.run(Path(sys.argv[2])))
     elif sys.argv[1:2] == ['--choose']:
         paths.dialog(*sys.argv[2:])
     else:

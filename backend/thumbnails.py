@@ -12,7 +12,7 @@ def thumbnail(url):
 
     try:
         path = Path(url2pathname(url[5:])).resolve(strict=True)
-        if not path.is_relative_to(library.ROOT_REAL) or path.suffix.lower() not in library.IMAGE:
+        if not library.media_path(path) or path.suffix.lower() not in library.IMAGE:
             return b''
         stat = path.stat()
         key = hashlib.sha256(f'{url}:{stat.st_size}:{stat.st_mtime_ns}'.encode()).hexdigest()

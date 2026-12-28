@@ -8,7 +8,7 @@ import stat
 import tempfile
 import zipfile
 
-from . import library, mv_index, paths
+from . import library, mv_index, paths, lazer
 from .paths import downloads
 
 LIMIT = 2 * 1024**3
@@ -124,6 +124,7 @@ class Importer:
         self.status = ''
         self.log = []
         self.revision = 0
+        self.source = lazer.locate()
         self.dirty = library.CACHE / 'import-pending'
 
     @property
@@ -139,17 +140,18 @@ class Importer:
             self.log = []
             self.status = '正在扫描谱面目录…'
             self.task = asyncio.create_task(self.rebuild())
-        elif action in ('songs', 'downloads') and not self.busy:
+        elif action in ('songs', 'lazer', 'downloads') and not self.busy:
             self.status = '请选择文件夹…'
             self.log = []
             self.task = asyncio.create_task(self.change_folder(action))
-        return dict(folder=str(self.folder), songs=str(library.ROOT), busy=self.busy, status=self.status,
-                    log=self.log, revision=self.revision)
+        return dict(folder=str(self.folder), songs=str(library.ROOT or ''), busy=self.busy, status=self.status,
+                    log=self.log, revision=self.revision, lazer=str(self.source or ''))
 
     async def change_folder(self, kind):
         old = library.ROOT
         try:
-            selected = await asyncio.to_thread(paths.choose, kind, old if kind == 'songs' else self.folder)
+            initial = {'songs': old, 'downloads': self.folder, 'lazer': self.source or lazer.detect()}
+            selected = await asyncio.to_thread(paths.choose, kind, initial[kind])
             if not selected:
                 self.status = '已取消，目录未更改'
                 return
@@ -158,35 +160,49 @@ class Importer:
                 self.folder = selected
                 self.status = '下载目录已更新'
                 return
-            if selected == old:
-                self.status = '谱面目录未更改'
+            if kind == 'lazer' and not lazer.available(selected):
+                self.status = '请选择同时包含 client.realm 和 files 的 lazer 谱面目录'
                 return
-            self.status = '正在扫描新谱面目录…'
-            paths.save(selected, self.folder)
+            if kind == 'songs' and (lazer.available(selected) or lazer.available(selected.parent)):
+                self.status = '请选择 stable 的 Songs 目录'
+                return
+            stable = selected if kind == 'songs' else old
+            source = selected if kind == 'lazer' else lazer.locate()
+            saved = paths.read()
+            paths.save(stable, self.folder, source)
+            result = None
             try:
-                library.set_root(selected)
-                await asyncio.to_thread(library.scan, self.progress)
-            except Exception:
-                library.set_root(old)
-                paths.save(old, self.folder)
-                raise
-            self.revision += 1
-            self.status = '谱面目录和曲库已更新'
+                library.set_root(stable)
+                result = await self.rebuild(source=source)
+            finally:
+                if result is None:
+                    library.set_root(old)
+                    paths.save(old, self.folder, saved.get('lazer'))
         except Exception:
             self.status = '切换目录失败，请检查文件夹权限及 Python 的 tkinter 组件'
 
     def progress(self, i, total):
         self.status = f'更新曲库 {i} / {total}' if i < total else '正在整理版本和时长…'
 
-    async def rebuild(self, prefix=''):
+    async def rebuild(self, prefix='', source=...):
         self.status = '正在扫描谱面目录…'
+        if source is ... and (not library.ROOT or not library.ROOT.is_dir()):
+            library.set_root(paths.songs())
         try:
-            result = await asyncio.to_thread(library.scan, self.progress)
+            result = await asyncio.to_thread(library.scan, self.progress, source=source)
+        except lazer.LazerError as exc:
+            self.status = prefix + str(exc) + '，保留原曲库'
+            return
         except Exception:
             self.status = prefix + '更新曲库失败，请检查谱面目录和写入权限后重新扫描'
             return
         self.revision += 1
+        self.source = lazer.locate()
         self.status = prefix + '曲库已更新'
+        if result.get('scanWarning'):
+            self.log.append(result['scanWarning'])
+        if result.get('lazerSkipped'):
+            self.log.append(f"跳过 {result['lazerSkipped']} 个缺少谱面文件的 lazer 谱面集")
         try:
             self.dirty.unlink(missing_ok=True)
         except OSError:
@@ -212,6 +228,9 @@ class Importer:
         return removed
 
     async def run(self, keep=False):
+        if not library.ROOT or not library.ROOT.is_dir():
+            self.status = '导入 .osz 需要 stable 谱面目录。已在 lazer 安装的谱面请使用「重新扫描曲库」。'
+            return
         added = skipped = failed = 0
         packages = []
         try:

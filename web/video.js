@@ -10,6 +10,8 @@ if(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/.test(window.mvDecoder)){
    const socket=new WebSocket(url)
    const ctx=canvas.getContext('2d',{alpha:false})
    let closed=false,inFlight=false,wanted=-1,requested=-1,displayed=-1,end=Infinity
+   let fps=0,clock=-1,sequence=0,shown=0
+   const pending=new Set()
    canvas.hidden=true
    function close(){
     if(closed)return
@@ -24,19 +26,24 @@ if(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/.test(window.mvDecoder)){
     onFailure(message)
    }
    function request(){
-    if(closed||inFlight||socket.readyState!==1||wanted<0||wanted>=end||wanted===displayed)return
+    if(closed||!fps||inFlight||pending.size>=2||socket.readyState!==1||wanted<0||wanted>=end||wanted===displayed||pending.has(wanted))return
     requested=wanted
     inFlight=true
     socket.send(String(requested))
    }
    socket.onopen=()=>{
     if(closed)return
-    socket.send(source)
-    request()
+    socket.send('video:'+source)
    }
    socket.onclose=()=>fail('本地解码器未连接，请重新运行 osu-player.cmd')
    socket.onmessage=async event=>{
     if(closed)return
+    if(typeof event.data==='string'&&event.data.startsWith('fps:')){
+     fps=Number(event.data.slice(4))
+     if(!(fps>=1&&fps<=60))return fail('视频帧率无效')
+     sync(clock)
+     return
+    }
     if(event.data==='error')return fail('本地解码失败，请检查视频文件和 FFmpeg')
     if(event.data==='end'){
      end=requested
@@ -45,30 +52,39 @@ if(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/.test(window.mvDecoder)){
      request()
      return
     }
+    // Overlap the next frame request with JPEG decoding. Never present an
+    // older bitmap after a newer one has finished decoding.
+    const index=requested,serial=++sequence
+    inFlight=false
+    pending.add(index)
+    request()
     try{
      const image=await createImageBitmap(event.data)
-     if(!closed&&wanted>=0&&wanted<end&&Math.abs(wanted-requested)<=12){
+     if(!closed&&serial>shown&&wanted>=0&&wanted<end&&Math.abs(wanted-index)<=fps*.4){
       if(canvas.width!==image.width||canvas.height!==image.height){
        canvas.width=image.width
        canvas.height=image.height
       }
       ctx.drawImage(image,0,0)
-      canvas.hidden=false
-      displayed=requested
+      if(canvas.hidden)canvas.hidden=false
+      displayed=index
+      shown=serial
      }
      image.close()
     }catch{
      fail('浏览器无法显示解码画面')
      return
     }
-    inFlight=false
+    pending.delete(index)
     request()
    }
    function sync(seconds){
     if(closed||!Number.isFinite(seconds))return
-    wanted=Math.floor(seconds*30)
+    clock=seconds
+    if(!fps)return
+    wanted=Math.floor(seconds*fps)
     if(wanted<0||wanted>=end){
-     canvas.hidden=true
+     if(!canvas.hidden)canvas.hidden=true
      displayed=-1
      return
     }

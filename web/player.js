@@ -29,7 +29,7 @@ let onlyMV=false,playlist=null
 let displayRows=[],blocks=[]
 const expanded=new Set()
 const variants=JSON.parse(prefs.variants||'{}')
-const active=s=>s.alternates?.find(v=>v.id===variants[s.id])||s
+const active=s=>window.MV?.version?.(s)||s.alternates?.find(v=>v.id===variants[s.id])||s
 const backgrounds=JSON.parse(prefs.backgrounds||'{}')
 const coverOf=track=>track.backgrounds?.find(b=>b.url===backgrounds[track.id])?.url||track.cover
 const bpmText=s=>s.bpm?s.bpm.main+' BPM':'BPM —'
@@ -131,7 +131,7 @@ function toggleGroup(id){
  })
  if(candidate||returnTimer!==null)scheduleReturn()
 }
-let last=-1
+let last=-1,mountedList
 const renderedRows=new Map()
 function render(force=false,resized=false){
  const box=$('list'),start=Math.max(0,Math.floor((box.scrollTop-edge)/height)-4)
@@ -139,6 +139,7 @@ function render(force=false,resized=false){
  const end=Math.min(displayRows.length,start+Math.ceil(box.clientHeight/height)+10)
  const upward=start<last
  last=start
+ mountedList=displayRows
  // Keep the animated layer small even when the scroll spacer is 500,000px tall.
  const rows=$('songRows')
  rows.style.top=(edge+start*height)+'px'
@@ -159,11 +160,16 @@ function render(force=false,resized=false){
   const entry=displayRows[i],group=entry.header
   const s=group?group[0]:entry,track=active(s)
   const top=((i-start)*height+(s.group&&!group?6:4))+'px'
-  if(renderedRows.has(i)){
-   renderedRows.get(i).style.top=top
+  const selected=group?group.includes(current)&&!expanded.has(s.group):s===current
+  const existing=renderedRows.get(i)
+  if(existing){
+   existing.style.top=top
+   existing.classList.toggle('selected',selected)
+   existing.classList.toggle('candidate',s===candidate&&!group)
+   existing.updateBadge?.(selected)
    continue
   }
-  const row=document.createElement('button'),selected=group?group.includes(current)&&!expanded.has(s.group):s===current
+  const row=document.createElement('button')
   row.className='row'+(selected?' selected':'')
   if(s===candidate&&!group)row.className+=' candidate'
   row.style.top=top
@@ -171,6 +177,7 @@ function render(force=false,resized=false){
   const cover=coverOf(track)
   if(cover){
    const img=new Image()
+   img.draggable=false
    img.alt='';img.onerror=()=>img.replaceWith(Object.assign(document.createElement('span'),{className:'blank'}))
    if(window.listImages)window.listImages.bind(img,cover)
    else img.src=cover
@@ -196,8 +203,17 @@ function render(force=false,resized=false){
    row.title=title.textContent+' · '+subtitle.textContent
    const badge=document.createElement('em')
    badge.textContent=bpmText(track)+'\n'+(track.duration?clock(track.duration):'—')
-   if(selected||fav.has(s.id))icon(row.lastChild,selected?'bars':'heart')
-   row.lastChild.append(badge)
+   const slot=row.lastChild
+   let previous
+   row.updateBadge=active=>{
+    const symbol=active?'bars':fav.has(s.id)?'heart':''
+    if(previous===symbol)return
+    previous=symbol
+    if(symbol)icon(slot,symbol)
+    else slot.innerHTML=''
+    slot.append(badge)
+   }
+   row.updateBadge(selected)
    row.onclick=()=>selectSong(s)
    row.oncontextmenu=e=>{
     e.preventDefault()
@@ -288,7 +304,10 @@ function releaseList(){
  listHeld=false
  scheduleReturn()
 }
-for(const event of ['pointerup','pointercancel','blur'])window.addEventListener?.(event,releaseList)
+for(const event of ['pointerup','pointercancel','lostpointercapture','dragend','blur'])
+ window.addEventListener?.(event,releaseList,true)
+// Recover when the mouse button was released outside the WebView.
+window.addEventListener?.('pointermove',e=>{if(listHeld&&!e.buttons)releaseList()},true)
 function stopListSlide(){
  listSlide?.cancel()
  listSlide=null
@@ -325,7 +344,7 @@ function center(animate=false,direction=0,expand=true,target=current,fallbackTop
  const moving=(i>=0||fallbackTop!==null)&&animate&&rows.animate&&motionAllowed()&&Math.abs(distance)>=1
  // Distant jumps replace the entire virtual window. Keep the old rows onscreen
  // while the new window slides in, without scrolling through thousands of rows.
- const far=moving&&Math.abs(distance)>3*height
+ const far=moving&&Math.abs(distance)>Math.max(3*height,box.clientHeight/2)
  if(direction&&distance*direction<0)distance=direction*height
  const timing={duration:far?620:440,easing:'cubic-bezier(.22,.65,.25,1)'}
  if(far){
@@ -339,7 +358,10 @@ function center(animate=false,direction=0,expand=true,target=current,fallbackTop
   $('listFrame').append(old)
   old.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY('+(-distance)+'px)',opacity:0}],{...timing,fill:'forwards'})
  }
- render(true)
+ // Keep the clicked button mounted during normal selection. Replacing the
+ // pointer target also drops focus and can cancel a second click mid-slide.
+ const reuse=animate&&!far&&mountedList===displayRows
+ render(!reuse,reuse)
  if(!moving)return
  // Only the outgoing copy fades away. The live rows stay visible throughout.
  const anim=rows.animate([{transform:'translateY('+distance+'px)'},{transform:'translateY(0)'}],timing)
@@ -428,6 +450,7 @@ function info(){
  document.title=$('title').textContent+' · osu!player'
  const track=active(s),tempo=track.bpm
  $('openMV').hidden=!track.mv?.length
+ $('openAuto').hidden=!track.hasStandard
  $('format').textContent=track.format
  $('tempo').textContent=bpmText(track)+(tempo&&tempo.low!==tempo.high?'  ('+tempo.low+'–'+tempo.high+')':'')
  window.playbackSpeed?.refresh()
@@ -458,6 +481,20 @@ $('variant').onchange=e=>{
  choose(current,playing)
  filter(false);center()
 }
+// Auto may have a sample-addressable copy of the current local MP3. Keep it
+// for seamless return to the player and release it on the next source change.
+let preciseTrack=null
+function trackSource(track){
+ return preciseTrack&&preciseTrack.original===track.audio?preciseTrack.url:track.audio
+}
+function setTrackSource(track,wav){
+ if(preciseTrack&&(wav||preciseTrack.original!==track.audio)){
+  URL.revokeObjectURL(preciseTrack.url)
+  preciseTrack=null
+ }
+ if(wav)preciseTrack={original:track.audio,url:URL.createObjectURL(wav)}
+ audio.src=trackSource(track)
+}
 function choose(s,autoplay,follow=true,stayInMV=false,direction=0){
  if(!s)return
  cancelBrowse()
@@ -465,15 +502,16 @@ function choose(s,autoplay,follow=true,stayInMV=false,direction=0){
  const motion=changed?(direction||Math.sign(view.indexOf(s)-view.indexOf(current))||1):0
  if(!stayInMV)window.MV?.close(false)
  if(current!==s)$('trackDetails').scrollTop=0
- current=s;prefs.lastSong=s.id
+ current=s
+ if(!stayInMV)prefs.lastSong=s.id
  const track=active(s)
  showBackground(track,motion)
- info();audio.src=track.audio
+ info();setTrackSource(track)
  if(motion)window.uiMotion.track(motion)
  window.playbackSpeed?.apply()
  updateTime()
  if(autoplay)start()
- if(!stayInMV)window.Immersion?.sync(track)
+ if(!stayInMV){window.Immersion?.sync(track);window.AutoPlay?.sync(track)}
  if(follow)center(!!motion,direction);else render(true)
 }
 function start(){
@@ -525,16 +563,20 @@ function updateTime(){
 }
 audio.ontimeupdate=audio.ondurationchange=updateTime
 $('seek').oninput=()=>{if(audio.duration)audio.currentTime=audio.duration*$('seek').value/1000;updateTime()}
+function applyMasterVolume(){
+ const master=Number($('vol').value)/100
+ audio.volume=window.AutoPlay?.mix?.(master)??master
+}
 function volume(v){
  prefs.volume=$('vol').value=v
- audio.volume=v/100
+ applyMasterVolume()
  $('level').textContent=v+'%'
  $('vol').style.setProperty('--pct',v+'%')
  icon($('mute'),v?'volume':'muted')
 }
 volume(Number(prefs.volume??45))
 $('vol').oninput=e=>volume(+e.target.value)
-$('mute').onclick=()=>{if(audio.volume){prefs.previous=$('vol').value;volume(0)}else volume(Number(prefs.previous||45))}
+$('mute').onclick=()=>{if(+$('vol').value){prefs.previous=$('vol').value;volume(0)}else volume(Number(prefs.previous||45))}
 $('query').oninput=()=>window.uiMotion.transition(filter)
 $('sort').onchange=e=>{
  if(!playlist)prefs.sort=e.target.value
@@ -555,7 +597,7 @@ function playLocalMap(record){
  variants[owner.id]=record.id
  prefs.variants=JSON.stringify(variants)
  tab(false)
- if(current===owner&&audio.src===record.audio){
+ if(current===owner&&audio.src===trackSource(record)){
   info();center(true);start()
  }else choose(owner,true)
 }
@@ -586,11 +628,12 @@ window.onkeydown=e=>{
   if(!e.repeat)window.MV.fullscreen(false)
   return
  }
+ if(window.AutoPlay?.key(e))return
  if($('speedPanel').open){
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){toggle();e.preventDefault()}
   return
  }
- if($('panel').open||$('cataloguePanel')?.open||$('playlistPanel').open||e.altKey||e.metaKey||e.isComposing)return
+ if($('autoPanel').open||$('panel').open||$('cataloguePanel')?.open||$('playlistPanel').open||e.altKey||e.metaKey||e.isComposing)return
  if(e.target===$('query')){
   if(e.key==='Escape'){
    e.preventDefault() // Keep the search text and filtered queue.
@@ -603,7 +646,7 @@ window.onkeydown=e=>{
   if(e.target.tagName==='SELECT')return
   if(vertical){
    e.preventDefault()
-   const next=Math.round(audio.volume*100)+(e.key==='ArrowUp'?5:-5)
+   const next=Number($('vol').value)+(e.key==='ArrowUp'?5:-5)
    volume(Math.max(0,Math.min(100,next)))
   }else if(!e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
    e.preventDefault()
@@ -650,6 +693,8 @@ function load(){
  window.listImages?.reset()
  const data=window.osuLibrary
  if(!data?.songs){$('title').textContent='请通过 osu-player.cmd 启动并建立曲库';return}
+ if(window.MV?.visible())window.MV.close(false)
+ window.AutoPlay?.exit()
  const playingId=current&&active(current).id
  const roots=new Map()
  songs=[]
@@ -690,7 +735,7 @@ function load(){
  window.Playlists?.sync()
  historyStack=[];filter()
  if(!current){window.Immersion?.exit();audio.pause();$('title').textContent='未找到歌曲';return}
- if(old&&audio.src===active(current).audio)info()
+ if(old&&audio.src===trackSource(active(current)))info()
  else choose(current,false)
  center()
 }

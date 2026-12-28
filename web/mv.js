@@ -7,7 +7,29 @@ window.MV=(()=>{
  let fade,slide,leaving=false
  let idleTimer,clickTimer
  let ambient=false,ambientTimer
- let queue=[],history=[]
+ let queue=[],history=[],origin=null,watching=null
+ const returnMode=$('mvReturn')
+ returnMode.value=prefs.mvReturn==='current'?'current':'original'
+ returnMode.onchange=()=>{prefs.mvReturn=returnMode.value}
+ function restoreSong(){
+  const saved=origin,selected=watching
+  origin=watching=null
+  if(!saved)return
+  if(returnMode.value==='current'||!saved.song){
+   variants[current.id]=selected.track.id
+   prefs.variants=JSON.stringify(variants)
+   prefs.lastSong=current.id
+   info()
+  }else{
+   audio.pause()
+   choose(saved.song,false,false,true)
+   // Setting the default playback start before loadedmetadata also covers slow files.
+   audio.currentTime=saved.time
+   updateTime()
+   if(saved.playing)start()
+  }
+  filter(false);center()
+ }
  function navigationLabels(watching){
   for(const [id,dir] of [['prev','上'],['next','下']]){
    const label=dir+(watching?'一部 MV':'一首')
@@ -118,6 +140,7 @@ window.MV=(()=>{
   document.body.classList.remove('watchingMV','mvIdle')
   preview.hidden=true
   choices=[]
+  restoreSong()
   if(mvFullscreen&&document.fullscreenElement===document.documentElement)document.exitFullscreen().catch(()=>{})
  }
  // Use only the visual renderer. Leave playback, version and song queue alone.
@@ -161,10 +184,12 @@ window.MV=(()=>{
    duration:170,easing:'ease-in',fill:'forwards'
   })
   fade=darken
+  darken.oncancel=()=>{
+   if(fade===darken&&leaving)cancelReturn()
+  }
   darken.onfinish=()=>{
    if(fade!==darken)return
-   finishClose()
-   cancelReturn()
+   try{finishClose()}finally{cancelReturn()}
    fade=curtain.animate([{opacity:1},{opacity:0}],{duration:250,easing:'ease-out'})
    slide=bar.animate([{transform:'translateY(12px)'},{transform:'translateY(0)'}],{
     duration:250,easing:'ease-out'
@@ -185,8 +210,12 @@ window.MV=(()=>{
   if(!mv.video||videoFailed||movie.readyState<1)return
   if(movie.playbackRate!==audio.playbackRate)movie.playbackRate=audio.playbackRate
   const time=(t-(mv.offset||0))/1000
-  movie.hidden=time<0||time>=movie.duration
-  if(movie.hidden){if(!movie.paused)movie.pause();sr?.reset();return}
+  const outside=time<0||time>=movie.duration
+  if(movie.hidden!==outside){
+   movie.hidden=outside
+   if(outside)sr?.reset()
+  }
+  if(outside){if(!movie.paused)movie.pause();return}
   if(!movie.seeking&&Math.abs(movie.currentTime-time)>(audio.paused ? .02 : .1))movie.currentTime=time
   if(audio.paused||audio.seeking||audio.readyState<3){
    if(!movie.paused)movie.pause()
@@ -279,6 +308,8 @@ window.MV=(()=>{
   cancelReturn()
   const entering=stage.hidden
   if(entering){
+   origin={song:current,time:audio.currentTime||0,playing:!audio.paused}
+   audio.pause()
    // Queue songs, never individual MV versions. Keep the order stable while watching.
    const hasMV=s=>mvTracks(s).length>0
    queue=view.filter(hasMV)
@@ -289,13 +320,14 @@ window.MV=(()=>{
   }
   clearTimeout(clickTimer)
   const track=selected?.track||(active(song).mv?.length?active(song):candidates[0])
-  const same=current===song&&active(song)===track
-  if(!same){
-   variants[song.id]=track.id
-   prefs.variants=JSON.stringify(variants)
-   choose(song,true,true,true)
-   filter(false);center()
-  }else if(audio.paused)start()
+  const switchingVersion=!entering&&current===song&&watching.track===track
+  if(!switchingVersion){
+   watching={song,track}
+   choose(song,false,false,true)
+   audio.currentTime=0
+   updateTime()
+   start()
+  }
   choices=candidates.flatMap(v=>v.mv.map(mv=>({track:v,mv})))
   const chosen=selected?.mv||track.mv.find(m=>m.sb)||track.mv[0]
   selector.replaceChildren()
@@ -344,5 +376,5 @@ window.MV=(()=>{
   preview.hidden=false
  }
  seek.onpointerleave=seek.onpointercancel=()=>{preview.hidden=true}
- return {open,close,step,wake,fullscreen,background,fadeBackground,visible:()=>!stage.hidden&&!ambient}
+ return {open,close,step,wake,version:s=>watching?.song===s?watching?.track:null,fullscreen,background,fadeBackground,visible:()=>!stage.hidden&&!ambient}
 })()

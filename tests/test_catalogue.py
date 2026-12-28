@@ -31,10 +31,11 @@ class CatalogueTests(unittest.IsolatedAsyncioTestCase):
     async def test_public(self):
         api = Catalogue()
         api.get = AsyncMock(return_value=dict(id=12, title='Song', artist='Artist',
-                          beatmaps=[dict(total_length=123, difficulty_rating=3.1)]))
+                          beatmaps=[dict(id=42,total_length=123, difficulty_rating=3.1)]))
         data = await api.request('{"query":"https://osu.ppy.sh/beatmapsets/12#osu/42"}')
         self.assertEqual(api.get.call_args.args[1], '/beatmapsets/12')
         self.assertEqual(data['items'][0]['length'], 123)
+        self.assertEqual(data['items'][0]['difficulties'][0]['id'], 42)
         self.assertIn('OAuth', (await api.request('{"query":"Song"}'))['error'])
         self.assertEqual(api.get.await_count, 1)
 

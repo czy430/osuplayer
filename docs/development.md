@@ -14,22 +14,28 @@
 | [backend/collections_db.py](../backend/collections_db.py) · [web/playlists.js](../web/playlists.js) | 读取 stable 收藏夹、按谱面 MD5 匹配歌曲、显示未匹配明细和管理本地歌单 |
 | [backend/catalogue.py](../backend/catalogue.py) · [credentials.py](../backend/credentials.py) | 官网元数据、OAuth 授权及 Windows 凭据管理 |
 | [index.html](../index.html) · [web/](../web/) | 桌面构建内嵌的页面模板、曲库与版本选择、倍速、谱面浏览、MV 及 Storyboard |
-| [player.js](../web/player.js) · [immersion.js](../web/immersion.js) · [mv.js](../web/mv.js) | 播放队列、快捷键、沉浸模式切换和 MV 画面生命周期 |
+| [player.js](../web/player.js) · [immersion.js](../web/immersion.js) · [mv.js](../web/mv.js) | 播放队列、快捷键、Cinema 模式切换和 MV 画面生命周期 |
+| [backend/auto.py](../backend/auto.py) · [web/auto.js](../web/auto.js) · [web/auto-render.js](../web/auto-render.js) | 仅列出并演示 Standard 难度，按需读取皮肤和音效，按音频时钟调度击打 |
+| [backend/ratings.py](../backend/ratings.py) · [web/auto-hud.js](../web/auto-hud.js) | 读取本地星级与计算缺失记录，绘制 Auto 计分、连击、准确率和血条 |
 | [web/motion.js](../web/motion.js) · [web/style.css](../web/style.css) | 导航、可见歌曲行、歌单调序、控件和弹窗过渡。遵循系统减少动态效果设置，与歌曲滚动和 MV 时间轴分别处理 |
 | [web/sr/](../web/sr/) · [tools/train_sr.py](../tools/train_sr.py) | WebGL 2 超分、两套随附权重和可选的离线训练工具 |
 | [tests/](../tests/) | Python 后端测试、Node.js 前端测试及独立诊断脚本 |
 
 ## 维护时需要了解的行为
 
-**沉浸模式**　歌曲队列由 player.js 的 step 控制。独立 MV 通过 MV.visible() 接管切歌。沉浸模式调用 MV.background() 复用画面，MV.visible() 仍返回 false。进入和退出时不替换音源。切歌、快速重新进入和切回独立 MV 时需要取消旧画面和延迟清理任务。
+**独立 MV**　进入时保存原歌曲、时间和暂停状态，临时版本只在 MV 内生效。退出时按 mvReturn 恢复原曲或提交当前版本。
 
-**启动与刷新**　主入口先调用 library.ensure_index，再启动本机服务。首次运行、索引缺失或目录不匹配时执行完整扫描。常规启动复用索引。直接打开 HTML 不会启动后台服务。设置中的重新扫描、目录更改和两处导入按钮共用一个任务，避免同一服务重复写索引。
+**Cinema 模式**　歌曲队列由 player.js 的 step 控制。独立 MV 通过 MV.visible() 接管切歌。Cinema 模式调用 MV.background() 复用画面，MV.visible() 仍返回 false。进入和退出时不替换音源。切歌、快速重新进入和切回独立 MV 时需要取消旧画面和延迟清理任务。
+
+**启动与刷新**　主入口先调用 library.ensure_index，再启动本机服务。首次运行、索引缺失、索引版本或目录不匹配时执行完整扫描。常规启动复用索引。每条音频记录的 hasStandard 标记控制 Auto 入口，后端列举难度和播放时也会检查谱面模式。直接打开 HTML 不会启动后台服务。设置中的重新扫描、目录更改和两处导入按钮共用一个任务，避免同一服务重复写索引。
 
 **版本与安装状态**　曲库按音频路径保留记录，通过 versionOf 关联同曲版本。列表合并展示，详情选择实际音频。安装状态优先读取 BeatmapSetID，缺失时回退到目录开头的数字。刷新后需同步谱面浏览的安装状态。正在播放的音频仍存在时，尽量保持原版本和进度。
 
 **官网和导入**　官网入口只负责浏览和跳转。匿名访问支持上架列表与谱面集详情，关键词查询使用 OAuth public 权限。真实授权依赖用户自己的应用凭据。自动化测试模拟令牌响应。导入从用户选定的本地目录读取文件，校验后在临时目录处理，完成后再将新谱面集放入 Songs。已安装目录保持不变。仅在曲库成功更新并收录新目录后删除对应源包，删除前重新核对文件标识、大小和修改时间。「保留源文件」选项通过 scan-keep 指令跳过清理。
 
 **视频与超分**　音频是播放时钟。原生视频或解码帧位于 Storyboard 下层，超分仅作用于视频。WebGL 着色器和训练脚本需保持权重排列、相位顺序与亮度重建公式一致。修改后请同步检查 WebGL 像素测试和抽样对比脚本。测试的画质指标不能替代实际显卡上的帧率测试。
+
+兼容视频通道使用 ffprobe 读取源帧率，前后端按同一帧率换算音频时间和帧号，最高 60 帧/秒。探测失败或使用稀疏时间戳 AVI 解码器时回退到 30 帧/秒。Auto 和故事板按窗口刷新节奏更新，静止画面复用上一帧。验证性能时应分别记录窗口刷新、画布重绘和视频实际出帧次数。
 
 ## 本机数据
 

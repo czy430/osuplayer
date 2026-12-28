@@ -31,7 +31,7 @@ def events(raw):
     parts = re.split(rb'(?m)^[ \t]*\[([^\]\r\n]+)\][ \t]*\r?$',raw.lstrip(b'\xef\xbb\xbf'))
     return {k.lower():v for k,v in zip(parts[1::2],parts[2::2])}
 
-def visuals(parts,lookup):
+def visuals(parts,lookup,storyboard=True):
     body = parts.get(b'events',b'')
     out = {}
     for match in MOVIE.finditer(body):
@@ -44,7 +44,7 @@ def visuals(parts,lookup):
                 break
         except (IndexError,ValueError,csv.Error):
             continue
-    if has_storyboard(body):
+    if storyboard and has_storyboard(body):
         # Sound samples are not visual commands and must not create MV variants.
         if b'sample,' in body.lower() or b'\n5,' in body:
             body = SAMPLES.sub(b'',body)

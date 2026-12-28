@@ -15,7 +15,7 @@ def card(item):
     return dict(id=int(item['id']), title=item['title'], titleUnicode=item.get('title_unicode'),
                 artist=item['artist'], artistUnicode=item.get('artist_unicode'), creator=item.get('creator'),
                 status=item.get('status'), bpm=item.get('bpm'), count=len(maps),
-                difficulties=[{k: m.get(k) for k in ('version','mode','difficulty_rating',
+                difficulties=[{k: m.get(k) for k in ('id','version','mode','difficulty_rating',
                               'ar','cs','accuracy','drain','total_length')} for m in maps],
                 length=max((m.get('total_length') or 0 for m in maps), default=0),
                 stars=[min(stars), max(stars)] if stars else [])

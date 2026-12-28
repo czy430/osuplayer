@@ -26,7 +26,8 @@
    </div>
    <div id="trackMeta">
     <div class="trackActions"><strong id="tempo"></strong><button id="openMV" hidden>▶ MV</button>
-     <button id="immerse" data-icon="immerse" aria-keyshortcuts="I" title="沉浸模式 (I) · 按 Esc 或点击画面返回">沉浸模式</button>
+     <button id="immerse" data-icon="immerse" aria-keyshortcuts="I" title="Cinema 模式 (I) · 按 Esc 或点击画面返回">Cinema</button>
+     <button id="openAuto" hidden title="选择 Standard 难度并自动演示 (A)" aria-keyshortcuts="A">▶ Auto</button>
     </div>
     <span id="difficulty"></span>
     <p id="source"></p>
@@ -48,7 +49,28 @@
   <div id="listFrame"><div id="list"><div id="space"><div id="songRows"></div></div></div></div>
  </section>
 </main>
-<button id="exitImmersion" hidden aria-label="退出沉浸模式" aria-keyshortcuts="Escape I"><span>单击画面或按 Esc 返回</span></button>
+<section id="autoStage" tabindex="-1" hidden aria-label="Auto 自动演示">
+ <canvas id="autoCanvas"></canvas>
+ <div id="autoHud">
+  <div id="autoStats" aria-label="Auto 模拟成绩">
+   <b id="autoCombo"></b><strong id="autoScore"></strong><b id="autoAccuracy"></b>
+   <div id="autoHealth" role="meter" aria-label="模拟血量" aria-valuemin="0" aria-valuemax="100">
+    <div id="autoLife"></div><i id="autoMarker"></i>
+   </div>
+   <div id="autoMeter"><div id="autoProgress"></div></div>
+  </div>
+  <div id="autoReplay">
+   <button id="autoSkip" hidden>跳过前奏　Space ›</button>
+  </div>
+  <div id="autoNotice" role="status"></div>
+ </div>
+</section>
+<dialog id="autoPanel">
+ <form method="dialog"><button aria-label="关闭">×</button></form>
+ <h2>Auto · 选择难度</h2><p id="autoInfo"></p><div id="autoMaps"></div>
+ <small>仅演示当前音频版本的 Standard 谱面。Shift + Tab 切换 HUD，空格跳过前奏或暂停，Esc 返回。</small>
+</dialog>
+<button id="exitImmersion" hidden aria-label="退出 Cinema 模式" aria-keyshortcuts="Escape I"><span>单击画面或按 Esc 返回</span></button>
 <section id="mvStage" hidden aria-label="MV 播放器">
  <div id="mvScreen"><video id="movie" muted playsinline hidden></video><canvas id="compatVideo" hidden></canvas><canvas id="srVideo" hidden></canvas><canvas id="board" width="1280" height="720"></canvas></div>
  <div id="mvBar"><button id="backMV" title="返回曲库" aria-label="返回曲库" data-icon="back"></button><b id="mvName"></b>
@@ -127,30 +149,67 @@
  <a id="previewSite" target="_blank" rel="noopener noreferrer">官网 ↗</a>
  <div id="previewDiffs"></div>
 </dialog>
-<dialog id="panel">
- <button id="close" title="关闭" data-icon="close"></button><h2>播放器设置</h2>
- <label class="displayOption"><input type="checkbox" id="language" checked>以原歌曲显示歌曲信息</label>
- <small>勾选显示原文歌名和歌手，取消勾选显示罗马音。</small>
- <label id="immersionSetting"><input type="checkbox" id="immerseMV"> 沉浸模式优先播放 MV</label>
- <small>当前版本没有视频或 Storyboard 时显示谱面背景。</small>
- <div class="line libraryActions"><b>谱面目录</b><button id="changeSongs" disabled>更改目录</button></div>
- <code id="songsFolder"></code>
- <div class="line libraryActions"><b>下载目录</b><button id="changeDownloads" disabled>更改目录</button></div>
- <code id="importFolder"></code>
- <section id="imports">
-  <div class="line"><b>从下载目录导入谱面</b>
-  <button id="scanPackages" disabled>检测并导入</button></div>
-  <label class="keepOption"><input id="keepPackages" type="checkbox">保留源文件</label>
-  <small>未勾选时，成功导入并更新曲库后删除对应 .osz。跳过或失败的源文件会保留。</small>
-  <div id="importStatus" role="status">请使用 osu-player.cmd 启动</div>
-  <ul id="importLog"></ul>
- </section>
- <p id="stats"></p>
- <button id="refresh" data-icon="repeat" disabled>重新扫描曲库</button>
- <p>空格 播放 / 暂停　← → 快进退 5 秒　/ 搜索</p>
- <p>↑ / ↓ 预选歌曲　空格或 Enter 确认播放</p>
- <p>Ctrl + ← / → 上一首 / 下一首　Ctrl + ↑ / ↓ 音量 ±5%</p>
- <p>I 切换沉浸模式　F11 切换播放器全屏</p>
+<dialog id="panel" aria-labelledby="settingsHeading">
+ <div class="settingsHead"><h2 id="settingsHeading">播放器设置</h2><button id="close" aria-label="关闭设置" data-icon="close"></button></div>
+ <div id="settingsTabs" role="group" aria-label="设置分类">
+  <button aria-controls="playSettings" aria-pressed="true">播放</button>
+  <button aria-controls="autoSettings" aria-pressed="false">Auto</button>
+  <button aria-controls="librarySettings" aria-pressed="false">曲库</button>
+  <button aria-controls="keySettings" aria-pressed="false">快捷键</button>
+ </div>
+ <div class="settingsBody">
+  <section id="playSettings">
+   <h3>歌曲信息</h3>
+   <label class="settingRow"><span>以原歌曲显示歌曲信息<small>关闭后显示罗马音歌名和歌手。</small></span><input type="checkbox" id="language" checked></label>
+   <h3>画面与播放</h3>
+   <label class="settingRow">退出 MV 时<select id="mvReturn"><option value="original">回到原歌曲和原进度</option><option value="current">接着播放 MV 当前歌曲</option></select></label>
+   <label class="settingRow"><span>Cinema 模式优先播放 MV<small>没有视频或 Storyboard 时显示谱面背景。</small></span><input type="checkbox" id="immerseMV"></label>
+  </section>
+  <section id="autoSettings" hidden>
+   <h3>画面与皮肤</h3>
+   <div id="autoPreview" aria-label="背景暗度和光标预览"><span id="previewCursor"></span></div>
+   <label class="settingRow sliderRow">背景暗度<input type="range" id="autoDim" min="0" max="100" step="1"><output id="dimLevel"></output></label>
+   <label class="settingRow"><input type="checkbox" id="autoStoryboard">播放故事板</label>
+   <label class="settingRow"><input type="checkbox" id="autoVideo">播放背景视频</label>
+   <label class="settingRow sliderRow">光标大小<input type="range" id="cursorSize" min="25" max="250" step="5"><output id="cursorLevel"></output></label>
+   <div class="settingRow"><span id="skinName">…</span><div class="settingsActions"><button id="skinLocal">选择文件夹</button><button id="skinReset">跟随游戏</button></div></div>
+   <div class="settingRow"><span>物件颜色</span><div class="settingsActions" role="radiogroup" aria-label="物件颜色">
+    <label><input type="radio" name="autoColours" id="mapColours" value="map">谱面</label>
+    <label><input type="radio" name="autoColours" id="skinColours" value="skin">皮肤</label>
+   </div></div>
+   <label class="settingRow"><input type="checkbox" id="ignoreMapSkin">忽略所有谱面自带的皮肤</label>
+   <label class="settingRow"><input type="checkbox" id="skinCursor">总是使用皮肤中自带的光标</label>
+   <h3>音乐与音效</h3>
+   <label class="settingRow"><input type="checkbox" id="autoSource">使用皮肤中的音效</label>
+   <label class="settingRow sliderRow">音乐音量<input type="range" id="autoMusic" min="0" max="100" step="1"><output id="musicLevel"></output></label>
+   <label class="settingRow sliderRow">音效音量<input type="range" id="hitVolume" min="0" max="100" step="5"><output id="hitLevel"></output></label>
+  </section>
+  <section id="librarySettings" hidden>
+   <h3>本地目录</h3>
+   <div class="settingRow"><span>谱面目录<code id="songsFolder"></code></span><button id="changeSongs" disabled>更改目录</button></div>
+   <div class="settingRow"><span>下载目录<code id="importFolder"></code></span><button id="changeDownloads" disabled>更改目录</button></div>
+   <div class="settingRow"><span>曲库索引<small id="stats"></small></span><button id="refresh" data-icon="repeat" disabled>重新扫描曲库</button></div>
+   <h3>谱面导入</h3>
+   <div id="imports">
+    <label class="settingRow"><span>保留源文件<small>关闭后，仅删除成功导入并收录的 .osz 文件。</small></span><input id="keepPackages" type="checkbox"></label>
+    <div class="settingRow"><span id="importStatus" role="status">请使用 osu-player.cmd 启动</span><button id="scanPackages" disabled>检测并导入</button></div>
+    <ul id="importLog"></ul>
+   </div>
+  </section>
+  <section id="keySettings" hidden>
+   <h3>曲库与播放</h3>
+   <div class="settingRow">搜索歌曲<kbd>/</kbd></div>
+   <div class="settingRow">上下预选 · 随机预选<kbd>↑ / ↓　·　F2</kbd></div>
+   <div class="settingRow">确认预选<kbd>空格 / Enter</kbd></div>
+   <div class="settingRow">播放或暂停<kbd>空格</kbd></div>
+   <div class="settingRow">快退或快进 5 秒<kbd>← / →</kbd></div>
+   <div class="settingRow">切歌 · 调节音量<kbd>Ctrl + ← / →　·　Ctrl + ↑ / ↓</kbd></div>
+   <h3>模式与显示</h3>
+   <div class="settingRow">Auto · Cinema · 全屏<kbd>A　·　I　·　F11</kbd></div>
+   <div class="settingRow">Auto 击打音量<kbd>Alt + ↑ / ↓</kbd></div>
+   <div class="settingRow">切换 HUD<kbd>Shift + Tab</kbd></div>
+  </section>
+ </div>
 </dialog>
 <dialog id="playlistPanel" aria-labelledby="playlistHeading">
  <div class="plHead"><button id="plBack" hidden aria-label="返回我的歌单">←</button><h2 id="playlistHeading">我的歌单</h2><button id="plClose" aria-label="关闭歌单">✕</button></div>
@@ -191,4 +250,7 @@
 <script src="web/sr/super-resolution.js"></script>
 <script src="web/mv.js"></script>
 <script src="web/immersion.js"></script>
+<script src="web/auto-render.js"></script>
+<script src="web/auto-hud.js"></script>
+<script src="web/auto.js"></script>
 </html>

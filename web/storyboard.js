@@ -180,6 +180,7 @@ const Storyboard=(()=>{
  function scene(sprites,canvas,wide){
   const ctx=canvas.getContext('2d'),images=new Map(),buckets=new Map()
   const tints=new Map()
+  let tintPixels=0,lastBatch=null
   function colored(img,w,h,rgb){
    const color=rgb.map(c=>Math.max(0,Math.min(255,Math.round(c)))).join(',')
    if(color==='255,255,255')return img
@@ -191,6 +192,7 @@ const Storyboard=(()=>{
     const surface=document.createElement('canvas')
     surface.width=w;surface.height=h
     item={surface,paint:surface.getContext('2d'),pixels:w*h}
+    tintPixels+=item.pixels
    }
    tints.set(key,item)
    if(item.color!==color){
@@ -204,11 +206,9 @@ const Storyboard=(()=>{
     paint.globalCompositeOperation='destination-in'
     paint.drawImage(img,0,0)
     item.color=color
-    let pixels=0
-    for(const entry of tints.values())pixels+=entry.pixels
-    while(tints.size>1&&(pixels>12e6||tints.size>384)){
+    while(tints.size>1&&(tintPixels>12e6||tints.size>384)){
      const oldest=tints.keys().next().value
-     pixels-=tints.get(oldest).pixels
+     tintPixels-=tints.get(oldest).pixels
      tints.delete(oldest)
     }
    }
@@ -225,8 +225,9 @@ const Storyboard=(()=>{
   let revision=0,lastWindow=-1,lastTime=-Infinity,lastRevision=-1
   let waitingSince=null
   const previous=new Map()
-  function texture(url){
+  function texture(url,touch=true){
    let entry=images.get(url)
+   if(entry&&!touch)return entry
    if(!entry){
     const img=new Image()
     entry={img,ready:false,failed:false}
@@ -267,6 +268,18 @@ const Storyboard=(()=>{
     }
    }
   }
+  // The compositor can reuse the last canvas while a sprite sequence holds
+  // the same frame. Compare only properties consumed by the drawing pass.
+  function unchanged({s,img,v,opacity},i){
+   const last=lastBatch[i]
+   if(s!==last.s||img!==last.img||opacity!==last.opacity)return false
+   const u=last.v
+   return v.M?.[0]===u.M?.[0]&&v.M?.[1]===u.M?.[1]&&
+    v.MX?.[0]===u.MX?.[0]&&v.MY?.[0]===u.MY?.[0]&&v.R?.[0]===u.R?.[0]&&
+    v.V?.[0]===u.V?.[0]&&v.V?.[1]===u.V?.[1]&&v.S?.[0]===u.S?.[0]&&
+    v.PH===u.PH&&v.PV===u.PV&&v.PA===u.PA&&
+    v.C?.[0]===u.C?.[0]&&v.C?.[1]===u.C?.[1]&&v.C?.[2]===u.C?.[2]
+  }
   return t=>{
    if(!Number.isFinite(t))return
    // The stage contains a 16:9 picture. Size its backing store in physical
@@ -278,14 +291,14 @@ const Storyboard=(()=>{
    if(!resize&&t===lastTime&&lastRevision===revision&&waitingSince===null)return
    const sec=Math.floor(t/1000),windowId=Math.floor(t/200)
    const jump=t<lastTime||t-lastTime>400
-   const batch=[],pinned=new Set()
+   const batch=[],pinned=windowId!==lastWindow||jump?new Set():null
    let pending=false
    for(const s of buckets.get(sec)||[]){
     if(t<s.start||t>=s.end)continue
     const v=state(s,t),opacity=v.F?.[0]??1
     if(opacity<=0)continue
-    const url=frame(s,t),entry=texture(url)
-    pinned.add(url)
+    const url=frame(s,t),entry=texture(url,!!pinned)
+    pinned?.add(url)
     let img=entry.img
     if(!entry.ready){
      const prior=previous.get(s)
@@ -297,7 +310,7 @@ const Storyboard=(()=>{
     }else if(s.frames)previous.set(s,{img,time:t})
     batch.push({s,v,opacity,img})
    }
-   if(windowId!==lastWindow||jump){
+   if(pinned){
     for(const [s,prior] of previous)if(t<prior.time||t>=s.end)previous.delete(s)
     preload(t,pinned)
     lastWindow=windowId
@@ -316,6 +329,8 @@ const Storyboard=(()=>{
     if(jump||waitingSince===null)waitingSince=performance.now()
     if(performance.now()-waitingSince<150)return
    }else waitingSince=null
+   if(!resize&&batch.length===lastBatch?.length&&batch.every(unchanged))return
+   lastBatch=batch
    if(resize){
     canvas.width=units*16
     canvas.height=units*9

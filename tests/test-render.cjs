@@ -109,6 +109,16 @@ async function test(){
  scope.window.devicePixelRatio=2
  draw(216842)
  assert.deepEqual([canvas.width,canvas.height],[3840,2160])
+ const still=mockCanvas()
+ const renderStill=engine.scene([{...person,tracks:{},loops:[]}],still,true)
+ renderStill(236735)
+ queued.get(path(12))()
+ await Promise.resolve()
+ renderStill(236735)
+ assert.equal(still.draws.length,1)
+ const held=still.clears
+ renderStill(236736)
+ assert.equal(still.clears,held,'unchanged animation frames reuse the canvas')
  console.log('Hypermnesia: four quadrants at 216842, delayed decode at 236768, 300-frame loop, backward seek passed.')
 }
 test().catch(err=>{console.error(err);process.exitCode=1})

@@ -9,6 +9,7 @@ BASE = paths.BASE
 CACHE = BASE / '.cache'
 CACHE.mkdir(exist_ok=True)
 INDEX = CACHE/'library.js'
+INDEX_VERSION = 2
 FIELDS = ('Title','Artist','TitleUnicode','ArtistUnicode','Source','Tags')
 AUDIO = {'.mp3','.ogg','.wav','.m4a','.aac','.flac','.opus','.oga','.wma','.mp4','.webm'}
 IMAGE = {'.jpg','.jpeg','.png','.bmp','.webp','.gif','.jfif'}
@@ -60,7 +61,7 @@ def ensure_index(stage=None):
 def index_matches():
     try:
         with INDEX.open(encoding='utf8') as stream:
-            prefix = 'window.osuLibrary={"root": ' + json.dumps(str(ROOT), ensure_ascii=False) + ','
+            prefix = 'window.osuLibrary=' + json.dumps(dict(root=str(ROOT), schema=INDEX_VERSION), ensure_ascii=False)[:-1] + ','
             return stream.read(len(prefix)) == prefix
     except (OSError, UnicodeError):
         return False
@@ -121,7 +122,7 @@ def parse(path):
             for line in content.decode('utf8','replace').splitlines():
                 field,sep,value=line.partition(':')
                 field=field.strip()
-                if sep and (field in FIELDS+('Version','BeatmapSetID') if key==b'metadata' else field=='AudioFilename'):
+                if sep and (field in FIELDS+('Version','BeatmapSetID') if key==b'metadata' else field in ('AudioFilename','Mode')):
                     data[field]=value.strip()
     return data
 
@@ -154,6 +155,20 @@ def link_versions(rows, stage=None):
 def song_id(audio):
     return hashlib.sha256(os.path.normcase(audio).encode()).hexdigest()[:20]
 
+def shared_visuals(folder, lookup, storyboard=True):
+    shared = {}
+    for osb in sorted(folder.glob('*.osb')):
+        try:
+            if osb.resolve().parent != folder.resolve():
+                continue
+            extra = mv_index.visuals(mv_index.events(osb.read_bytes()), lookup, storyboard)
+            if 'sb' in extra:
+                shared.setdefault('sb', []).extend(extra.pop('sb'))
+            shared.update(extra)
+        except (OSError, RuntimeError):
+            continue
+    return shared
+
 def scan_set(folder):
     songs = {}
     errors = maps = 0
@@ -166,15 +181,7 @@ def scan_set(folder):
         paths = sorted(folder.glob('*.osu'))
     except OSError:
         return [],0,1
-    shared={}
-    for osb in sorted(folder.glob('*.osb')):
-        try:
-            extra=mv_index.visuals(mv_index.events(osb.read_bytes()),lookup)
-            if 'sb' in extra:
-                shared.setdefault('sb',[]).extend(extra.pop('sb'))
-            shared.update(extra)
-        except OSError:
-            continue
+    shared=shared_visuals(folder,lookup)
     for path in paths:
         maps += 1
         try:
@@ -187,6 +194,8 @@ def scan_set(folder):
             if re.fullmatch(r'[1-9]\d{0,9}', d.get('BeatmapSetID','')):
                 row.setdefault('setId',d['BeatmapSetID'])
             version=d.get('Version') or path.stem
+            if d.get('Mode','0') == '0' and d['objectCount']:
+                row['hasStandard'] = True
             mv_index.attach(row,shared,mv_index.visuals(d['visuals'],lookup),version,folder,d['wide'],d['objectCount'])
             if version not in row['versions']:
                 row['versions'].append(version)
@@ -243,7 +252,7 @@ def index_durations(entries, stage=None):
                 result = subprocess.run(
                     [probe, '-v', 'error', '-show_entries', 'format=duration',
                      '-of', 'default=nw=1:nk=1', path],
-                    capture_output=True, timeout=20, check=True,
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True,
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 seconds = float(result.stdout)
             if math.isfinite(seconds) and seconds > 0:
@@ -287,7 +296,7 @@ def scan(progress, stage=None):
         row['audio']=Path(audio).as_uri()
         row['cover']=Path(row['bg']).as_uri() if row['bg'] else ''
         del row['bg']
-    result = dict(root=str(ROOT),songs=rows,maps=maps,errors=errors,folders=len(folders))
+    result = dict(root=str(ROOT),schema=INDEX_VERSION,songs=rows,maps=maps,errors=errors,folders=len(folders))
     tmp = INDEX.with_suffix('.tmp')
     tmp.write_text('window.osuLibrary='+json.dumps(result,ensure_ascii=False),encoding='utf8')
     tmp.replace(INDEX)

@@ -93,8 +93,11 @@ def choose(kind, initial=None):
     args = ['--choose'] if getattr(sys, 'frozen', False) else ['-m', 'backend.paths']
     if ARCHIVE:
         args = ['-B', '-X', 'utf8', str(ARCHIVE), '--choose']
+    # The desktop engine blocks on stdin until the host exits. On Windows,
+    # inheriting that pipe can block the chooser's Python startup until then.
     result = subprocess.run([sys.executable, *args, kind, str(initial or Path.home())],
-                            cwd=CONFIG.parents[1], stdout=subprocess.PIPE, check=True,
+                            cwd=CONFIG.parents[1], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, check=True,
                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if not result.stdout:
         return None
@@ -117,6 +120,8 @@ def dialog(kind, initial):
     window.withdraw()
     window.attributes('-topmost', True)
     title = '选择 osu!stable 谱面文件夹（通常为 Songs）' if kind=='songs' else '选择包含 .osz 的下载文件夹'
+    if kind == 'skin':
+        title = '选择皮肤文件夹（包含 skin.ini 或皮肤素材）'
     if kind == 'collection':
         selected = askopenfilename(parent=window, title='选择 osu!stable 的 collection.db',
                                    initialdir=initial, filetypes=[('osu! collection', '*.db')])

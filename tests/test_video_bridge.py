@@ -2,12 +2,27 @@ import asyncio
 from pathlib import Path
 import unittest
 from urllib.request import url2pathname
+from unittest.mock import patch
 
 import aiohttp
 from backend.video_bridge import Bridge, catalog, decoder
 
 
 class TestVideoBridge(unittest.IsolatedAsyncioTestCase):
+    async def test_negotiated_rate_and_seek(self):
+        bridge = Bridge()
+        await bridge.start()
+        self.addAsyncCleanup(bridge.runner.cleanup)
+        video = next(v for v in sorted(bridge.videos) if v.lower().endswith('.flv'))
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(bridge.url, origin='null') as ws:
+                with patch('backend.video_bridge.video_rate', return_value=60):
+                    await ws.send_str('video:'+video)
+                    self.assertEqual(await ws.receive_str(), 'fps:60')
+                for frame in (0, 1, 150, 10):
+                    await ws.send_str(str(frame))
+                    self.assertTrue((await ws.receive_bytes()).startswith(b'\xff\xd8'))
+
     async def test_thumbnail_channel(self):
         import cv2
         import numpy as np

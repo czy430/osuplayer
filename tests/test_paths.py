@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -27,6 +28,15 @@ class DirectoryTests(unittest.IsolatedAsyncioTestCase):
         (self.base/'osu!.test.cfg').write_text('BeatmapDirectory = 其他谱面', encoding='utf8')
         with patch.dict(os.environ, USERNAME='test'), patch.object(paths, 'installations', return_value=[self.base]):
             self.assertEqual(paths.songs(), custom)
+
+    def test_choosers_do_not_inherit_desktop_shutdown_pipe(self):
+        with patch.object(subprocess, 'run') as run:
+            run.return_value.stdout = b''
+            for kind in ('songs', 'downloads', 'skin', 'collection'):
+                with self.subTest(kind=kind):
+                    self.assertIsNone(paths.choose(kind, self.root))
+                    self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
+                    self.assertEqual(run.call_args.kwargs['stdout'], subprocess.PIPE)
 
     def test_first_run_and_cancel(self):
         with patch.object(paths, 'installations', return_value=[]):

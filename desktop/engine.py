@@ -34,17 +34,23 @@ def diagnose():
         except Exception:
             print('缺失或不可用  ' + package)
             missing.append(package)
+    try:
+        import rosu_pp_py
+        print('通过  rosu-pp-py')
+    except (ImportError, OSError):
+        missing.append('rosu-pp-py')
+        print('可选组件 rosu-pp-py 不可用，数据库缺失的星级将尝试联网查询。')
     if 'tkinter' in missing:
         print('请在 Python 安装器中启用 Tcl/Tk。')
     specs = {'aiohttp': 'aiohttp>=3.10,<4', 'opencv-python': 'opencv-python>=4.10,<5',
-             'pywin32': 'pywin32>=306'}
+             'pywin32': 'pywin32>=306', 'rosu-pp-py': 'rosu-pp-py==4.0.2'}
     packages = [f'"{specs[p]}"' for p in missing if p in specs]
     if packages:
         print('可复制以下命令到终端安装或更新相关组件')
         print('python -m pip install ' + ' '.join(packages))
     if 'pywin32' in missing:
         print('pywin32 用于保存官网凭据，建议 306 或更新版本，不影响本地播放。')
-    return 1 if set(missing) - {'pywin32'} else (2 if missing else 0)
+    return 1 if set(missing) - {'pywin32', 'rosu-pp-py'} else (2 if missing else 0)
 
 
 def startup_progress():

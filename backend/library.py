@@ -94,13 +94,50 @@ def ensure_index(stage=None):
 
 def index_matches():
     try:
-        with INDEX.open(encoding='utf8') as stream:
-            prefix = 'window.osuLibrary=' + json.dumps(dict(root=str(ROOT or ''), schema=INDEX_VERSION), ensure_ascii=False)[:-1] + ','
-            matches = stream.read(len(prefix)) == prefix
-        previous = lazer_source()
-        return matches and (not previous or previous == lazer.locate())
-    except (OSError, UnicodeError):
+        data = json.loads(INDEX.read_text('utf8').removeprefix('window.osuLibrary='))
+        if data.get('root') != str(ROOT or '') or data.get('schema') != INDEX_VERSION:
+            return False
+        if data.get('lazer') and Path(data['lazer']) != lazer.locate():
+            return False
+        # A duplicate can become the only surviving installation. Check it too.
+        return isinstance(data['songs'], list) and all(audio_exists(row) for row in data['songs'])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
+
+
+def audio_exists(row):
+    uri = row['audio']
+    if not uri.startswith('file://'):
+        return False
+    path = Path(url2pathname(uri[5:]))
+    base = CACHE/'lazer' if row.get('lazer') else ROOT
+    return bool(base and path.is_relative_to(base) and '..' not in path.parts and path.is_file())
+
+
+def retain_copy_ids(rows):
+    """Keep playlist references only for previously verified identical copies."""
+    try:
+        old = json.loads(INDEX.read_text('utf8').removeprefix('window.osuLibrary='))
+        if old.get('root') != str(ROOT or ''):
+            return
+        groups = {}
+        for row in old['songs']:
+            if not row.get('copyOf') and not row.get('formerCopies'):
+                continue
+            owner = row.get('copyOf') or row['id']
+            ids = groups.setdefault(owner, [owner])
+            if row['id'] != owner:
+                ids.append(row['id'])
+            ids.extend(row.get('formerCopies', []))
+        live = {row['id']: row for row in rows}
+        for ids in groups.values():
+            survivor = next((live[i] for i in ids if i in live), None)
+            if survivor:
+                missing = [i for i in ids if i not in live]
+                if missing:
+                    survivor['formerCopies'] = missing
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return  # No usable previous index.
 
 def tempo(lines, end):
     points = {}
@@ -355,6 +392,15 @@ def index_durations(entries, stage=None):
     tmp.replace(cache_path)
 
 def scan(progress, stage=None, source=...):
+    # A game update can remove a folder between enumeration and publication.
+    # Rebuild the version groups once, never commit known broken references.
+    try:
+        return _scan(progress, stage, source)
+    except FileNotFoundError:
+        return _scan(progress, stage, source)
+
+
+def _scan(progress, stage, source):
     previous = lazer_source()
     automatic = source is ...
     if automatic:
@@ -408,10 +454,17 @@ def scan(progress, stage=None, source=...):
         row['cover']=Path(row['bg']).as_uri() if row['bg'] else ''
         del row['bg']
     mark_copies(rows)
+    retain_copy_ids(rows)
     result = dict(root=str(stable or ''),schema=INDEX_VERSION,**extra,copiesChecked=True,songs=rows,maps=maps,errors=errors,folders=len(folders))
     tmp = INDEX.with_suffix('.tmp')
     tmp.write_text('window.osuLibrary='+json.dumps(result,ensure_ascii=False),encoding='utf8')
-    tmp.replace(INDEX)
+    try:
+        if not all(audio_exists(row) for row in rows):
+            raise FileNotFoundError('扫描期间音频文件发生变化')
+        tmp.replace(INDEX)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
     if previous or source:
         try:
             lazer.release(CACHE/'lazer', set(additions))

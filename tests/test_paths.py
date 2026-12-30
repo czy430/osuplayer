@@ -102,6 +102,59 @@ class DirectoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(library.ensure_index(lambda *event: updates.append(event)))
         self.assertEqual(updates, [('cached', 0, 0)])
 
+    def test_missing_copy_rebuilds_once_and_retains_old_id(self):
+        paths.save(self.root, self.folder)
+        self.enterContext(patch.object(library, 'index_durations'))
+        for name in ('a & b', 'a _ b'):
+            folder = self.root/name
+            folder.mkdir()
+            (folder/'chart.osu').write_text('[General]\nAudioFilename:a #1.wav\n')
+            (folder/'a #1.wav').write_bytes(b'audio')
+        first, copy = library.scan(lambda *_: None)['songs']
+        self.assertEqual(copy['copyOf'], first['id'])
+        for removed, kept in [(copy, first), (first, copy)]:
+            audio = self.root/removed['folder']/'a #1.wav'
+            audio.unlink()
+            self.assertFalse(library.index_matches())
+            self.assertTrue(library.ensure_index())
+            self.assertTrue(library.index_matches())
+            rows = json.loads(library.INDEX.read_text('utf8').removeprefix('window.osuLibrary='))['songs']
+            self.assertEqual([s['id'] for s in rows], [kept['id']])
+            self.assertEqual(rows[0]['formerCopies'], [removed['id']])
+            self.assertNotIn('versionOf', rows[0])
+            self.assertEqual(library.scan(lambda *_: None)['songs'][0]['formerCopies'], [removed['id']])
+            audio.write_bytes(b'audio')
+            rows = library.scan(lambda *_: None)['songs']
+            self.assertFalse(any('formerCopies' in s for s in rows))
+
+    def test_audio_removed_during_scan(self):
+        folder = self.root/'changed'
+        folder.mkdir()
+        (folder/'chart.osu').write_text('[General]\nAudioFilename:a.wav\n')
+        audio = folder/'a.wav'
+        audio.touch()
+        with patch.object(library, 'index_durations', side_effect=lambda *_: audio.unlink(missing_ok=True)) as probe:
+            result = library.scan(lambda *_: None)
+        self.assertEqual(probe.call_count, 2)
+        self.assertEqual(result['songs'], [])
+        self.assertEqual(result['errors'], 1)
+        self.assertTrue(library.index_matches())
+
+    def test_unstable_scan_preserves_previous_index(self):
+        folder = self.root/'changing'
+        folder.mkdir()
+        (folder/'chart.osu').write_text('[General]\nAudioFilename:a.wav\n')
+        (folder/'a.wav').touch()
+        self.enterContext(patch.object(library, 'index_durations'))
+        library.scan(lambda *_: None)
+        original = library.INDEX.read_bytes()
+        with patch.object(library, 'audio_exists', return_value=False) as check:
+            with self.assertRaises(FileNotFoundError):
+                library.scan(lambda *_: None)
+        self.assertEqual(check.call_count, 2)
+        self.assertEqual(library.INDEX.read_bytes(), original)
+        self.assertFalse(library.INDEX.with_suffix('.tmp').exists())
+
     async def test_manual_rebuild(self):
         paths.save(self.root, self.folder)
         importer = Importer()

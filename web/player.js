@@ -728,15 +728,19 @@ function load(){
  const copies=new Map()
  songs=[]
  for(const record of data.songs){
-  const root=roots.get(record.versionOf)
+  let root=roots.get(record.versionOf)
   if(root){
    if(record.copyOf)copies.set(record.id,record.copyOf)
    else (root.alternates??=[]).push(record)
    ;(root.aliases??=[]).push(record.id)
   }else{
-   const item={...record}
-   roots.set(item.id,item)
-   songs.push(item)
+   root={...record}
+   roots.set(root.id,root)
+   songs.push(root)
+  }
+  for(const id of record.formerCopies||[]){
+   ;(root.aliases??=[]).push(id)
+   copies.set(id,record.copyOf||record.id)
   }
  }
  for(const s of songs){
@@ -761,7 +765,7 @@ function load(){
  }
  prefs.favorites=JSON.stringify([...fav])
  prefs.variants=JSON.stringify(variants)
- $('stats').textContent=data.maps+' 个谱面 · '+songs.length+' 首歌曲 · '+(data.songs.length-copies.size)+' 个音频版本 · 跳过 '+data.errors+' 个无效谱面'
+ $('stats').textContent=data.maps+' 个谱面 · '+songs.length+' 首歌曲 · '+data.songs.filter(s=>!s.copyOf).length+' 个音频版本 · 跳过 '+data.errors+' 个无效谱面'
  const old=current
  current=songs.find(s=>s.id===prefs.lastSong)||songs[0]
  window.Playlists?.sync()

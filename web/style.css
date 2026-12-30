@@ -489,3 +489,7 @@ nav.sliding:after{content:"";position:absolute;bottom:0;left:0;height:4px;border
  #panel .settingRow select{width:100%}
  .sliderRow{grid-template-columns:84px 1fr 48px}
 }
+#mobileSettings input{min-width:0;width:100%;padding:9px;border-radius:8px;border:1px solid #fff3;color:white;background:#211b28;font:15px Consolas,monospace}
+#mobileSettings #mobilePort{max-width:92px}
+#mobileSettings .settingRow span{flex:1}
+#mobileStatus{user-select:text}

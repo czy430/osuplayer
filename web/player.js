@@ -214,7 +214,15 @@ function render(force=false,resized=false){
     slot.append(badge)
    }
    row.updateBadge(selected)
-   row.onclick=()=>selectSong(s)
+   row.onclick=e=>{
+    if(onlyMV||e?.detail===0||e?.detail===2&&inspecting===s)return selectSong(s,true)
+    if(e?.detail>2)return
+    if(!candidate)returnTop=$('list').scrollTop
+    candidate=s
+    inspectSong(s)
+    render(false,true)
+    scheduleReturn()
+   }
    row.oncontextmenu=e=>{
     e.preventDefault()
     window.Playlists.open(s)
@@ -237,7 +245,21 @@ function selectSong(song,confirm=false){
  if(confirm)start()
  else toggle()
 }
+let inspecting=null
+function inspectSong(song){
+ inspecting=song
+ $('immerse').hidden=true
+ $('trackDetails').scrollTop=0
+ showBackground(active(song))
+ info()
+}
+$('trackDetails').onpointermove=$('trackDetails').onwheel=()=>{if(inspecting)scheduleReturn()}
 function cancelBrowse(){
+ if(inspecting){
+  inspecting=null
+  $('immerse').hidden=false
+  if(current){showBackground(active(current));info()}
+ }
  if(returnTimer!==null)clearTimeout(returnTimer)
  returnTimer=null
  candidate=null
@@ -280,6 +302,7 @@ function moveSelection(direction){
 function previewSong(pick,direction=0){
  if(!candidate)returnTop=$('list').scrollTop
  candidate=pick
+ if(inspecting)inspectSong(pick)
  center(true,direction,true,candidate)
  scheduleReturn()
 }
@@ -426,7 +449,8 @@ function showBackground(track,direction=0){
  picker.value=url
 }
 function switchBackground(step){
- const track=active(current),choices=track.backgrounds
+ const track=active(inspecting||current),choices=track.backgrounds
+ if(inspecting)scheduleReturn()
  if(!choices?.length)return
  const i=choices.findIndex(bg=>bg.url===coverOf(track))
  backgrounds[track.id]=step?choices[(i+step+choices.length)%choices.length].url:$('backgroundChoice').value
@@ -439,24 +463,25 @@ $('previousBackground').onclick=()=>switchBackground(-1)
 $('nextBackground').onclick=()=>switchBackground(1)
 $('backgroundChoice').onchange=()=>switchBackground(0)
 function updateMediaArtwork(track){
+ if(inspecting)return
  const cover=coverOf(track)
  if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:$('title').textContent,artist:$('artist').textContent,artwork:cover?[{src:cover}]:[]})
 }
 function info(){
  if(!current)return
- const s=current
+ const s=inspecting||current
  $('title').textContent=nameOf(s,'Title')
  $('artist').textContent=nameOf(s,'Artist')
- document.title=$('title').textContent+' · osu!player'
+ if(!inspecting)document.title=$('title').textContent+' · osu!player'
  const track=active(s),tempo=track.bpm
- $('openMV').hidden=!track.mv?.length
- $('openAuto').hidden=!track.hasStandard
+ $('openMV').hidden=!!inspecting||!track.mv?.length
+ $('openAuto').hidden=!!inspecting||!track.hasStandard
  $('format').textContent=track.format
  $('tempo').textContent=bpmText(track)+(tempo&&tempo.low!==tempo.high?'  ('+tempo.low+'–'+tempo.high+')':'')
  window.playbackSpeed?.refresh()
  $('difficulty').textContent=s.group||s.alternates?.length?difficulty(track):''
  const variant=$('variant')
- variant.hidden=!s.alternates?.length
+ variant.hidden=!!inspecting||!s.alternates?.length
  variant.replaceChildren()
  if(!variant.hidden){
   const versions=[s,...s.alternates]
@@ -518,6 +543,8 @@ function start(){
  audio.play().catch(e=>{if(e.name!=='AbortError')toast('音频无法播放，请检查文件或重新扫描')})
 }
 function toggle(){
+ if(inspecting&&inspecting!==current)return selectSong(inspecting,true)
+ if(inspecting)cancelBrowse()
  if(!current)return
  if(audio.paused)start();else audio.pause()
 }
@@ -585,7 +612,8 @@ $('sort').onchange=e=>{
 $('language').onchange=e=>{prefs.language=e.target.checked?'1':'0';info();filter(false);center()}
 $('heart').onclick=()=>{
  if(!current)return
- if(fav.has(current.id))fav.delete(current.id);else fav.add(current.id)
+ const id=(inspecting||current).id
+ if(fav.has(id))fav.delete(id);else fav.add(id)
  prefs.favorites=JSON.stringify([...fav]);info()
  window.uiMotion.pop($('heart').firstChild)
  if(favoritesOnly)window.uiMotion.transition(()=>filter(false))
@@ -697,11 +725,13 @@ function load(){
  window.AutoPlay?.exit()
  const playingId=current&&active(current).id
  const roots=new Map()
+ const copies=new Map()
  songs=[]
  for(const record of data.songs){
   const root=roots.get(record.versionOf)
   if(root){
-   ;(root.alternates??=[]).push(record)
+   if(record.copyOf)copies.set(record.id,record.copyOf)
+   else (root.alternates??=[]).push(record)
    ;(root.aliases??=[]).push(record.id)
   }else{
    const item={...record}
@@ -710,12 +740,14 @@ function load(){
   }
  }
  for(const s of songs){
+  if(copies.has(variants[s.id]))variants[s.id]=copies.get(variants[s.id])
   s.text=[s,...s.alternates||[]].map(v=>[v.Title,v.TitleUnicode,v.Artist,v.ArtistUnicode,v.Tags,v.Source,v.folder,v.lazer?'osu!lazer':'',...(v.versions||[]),bpmText(v)].join(' ')).join(' ').toLowerCase()
   for(const id of s.aliases||[]){
    if(fav.delete(id))fav.add(s.id)
    if(prefs.lastSong===id){
     prefs.lastSong=s.id
-    if(s.alternates?.some(v=>v.id===id))variants[s.id]=id
+    const selected=copies.get(id)||id
+    if(s.alternates?.some(v=>v.id===selected))variants[s.id]=selected
    }
   }
  }
@@ -724,12 +756,12 @@ function load(){
   const owner=songs.find(s=>s.id===playingId||s.aliases?.includes(playingId))
   if(owner){
    prefs.lastSong=owner.id
-   variants[owner.id]=playingId
+   variants[owner.id]=copies.get(playingId)||playingId
   }
  }
  prefs.favorites=JSON.stringify([...fav])
  prefs.variants=JSON.stringify(variants)
- $('stats').textContent=data.maps+' 个谱面 · '+songs.length+' 首歌曲 · '+data.songs.length+' 个音频版本 · 跳过 '+data.errors+' 个无效谱面'
+ $('stats').textContent=data.maps+' 个谱面 · '+songs.length+' 首歌曲 · '+(data.songs.length-copies.size)+' 个音频版本 · 跳过 '+data.errors+' 个无效谱面'
  const old=current
  current=songs.find(s=>s.id===prefs.lastSong)||songs[0]
  window.Playlists?.sync()

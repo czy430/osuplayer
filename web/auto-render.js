@@ -450,7 +450,20 @@ window.AutoRender=(()=>{
    const sprite=images.cursortrail
    if(sprite&&sprite.naturalWidth<=1&&sprite.naturalHeight<=1)return
    const long=!!images.cursormiddle,lifetime=(long?160:84)*rate
-   // Only stamp positions the player actually saw. Never fill a gap between frames.
+   // Mobile frame pacing can vary widely. Sample the actual chart path at
+   // fixed intervals, never connecting seeks or long stalls.
+   if(chart.mobileTrail&&stamps.length){
+    const last=stamps.at(-1),gap=(t-last.time)/rate
+    if(gap<0||gap>95)stamps.length=0
+    else if(gap>10){
+     const step=(long?5:9)*rate
+     for(let at=last.time+step;at<t;at+=step){
+      const point=target(items,at)
+      if(dist(stamps.at(-1),point)>.4*size)stamps.push({x:point.x,y:point.y,time:at})
+     }
+    }
+   }
+   // Desktop keeps the original per-frame stamps.
    if(stamps.length&&t<stamps.at(-1).time)stamps.length=0
    while(stamps.length&&t-stamps[0].time>=lifetime)stamps.shift()
    const last=stamps.at(-1)

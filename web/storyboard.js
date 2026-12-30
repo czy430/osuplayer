@@ -177,7 +177,7 @@ const Storyboard=(()=>{
   const n=Math.floor(Math.max(0,t-obj.start)/obj.delay)
   return obj.path.replace(/\.[^.]+$/,ext=>(obj.once?Math.min(n,obj.frames-1):n%obj.frames)+ext)
  }
- function scene(sprites,canvas,wide){
+ function scene(sprites,canvas,wide,{mobile=false}={}){
   const ctx=canvas.getContext('2d'),images=new Map(),buckets=new Map()
   const tints=new Map()
   let tintPixels=0,lastBatch=null
@@ -232,7 +232,18 @@ const Storyboard=(()=>{
     const img=new Image()
     entry={img,ready:false,failed:false}
     img.decoding='async'
-    const settle=ok=>{
+    const settle=async ok=>{
+     if(ok&&mobile&&img.naturalWidth*img.naturalHeight>1400000&&typeof createImageBitmap==='function'){
+      // Downsize once before upload. Keep the sprite's logical dimensions and
+      // origin, including rotations, flips and the original scale commands.
+      const scale=1152/Math.max(img.naturalWidth,img.naturalHeight)
+      const width=Math.max(1,Math.round(img.naturalWidth*scale)),height=Math.max(1,Math.round(img.naturalHeight*scale))
+      try{
+       const bitmap=await createImageBitmap(img,{resizeWidth:width,resizeHeight:height,resizeQuality:'medium'})
+       entry.bitmap=bitmap
+       entry.pixels=width*height
+      }catch{}
+     }
      entry.ready=ok&&img.naturalWidth>0
      entry.failed=!entry.ready
      revision++
@@ -285,7 +296,7 @@ const Storyboard=(()=>{
    // The stage contains a 16:9 picture. Size its backing store in physical
    // pixels, including when a paused frame moves to a higher-DPI monitor.
    const ratio=window.devicePixelRatio||1
-   const units=Math.min(240,Math.max(80,Math.round(
+   const units=Math.min(mobile?80:240,Math.max(80,Math.round(
     Math.min((window.innerWidth||1280)/16,(window.innerHeight||720)/9)*ratio)))
    const resize=canvas.width!==units*16||canvas.height!==units*9
    if(!resize&&t===lastTime&&lastRevision===revision&&waitingSince===null)return
@@ -308,7 +319,7 @@ const Storyboard=(()=>{
       continue
      }
     }else if(s.frames)previous.set(s,{img,time:t})
-    batch.push({s,v,opacity,img})
+    batch.push({s,v,opacity,img,bitmap:img===entry.img?entry.bitmap:null})
    }
    if(pinned){
     for(const [s,prior] of previous)if(t<prior.time||t>=s.end)previous.delete(s)
@@ -318,8 +329,8 @@ const Storyboard=(()=>{
     let pixels=0,unused=0
     for(const [key,entry] of Array.from(images).reverse()){
      if(pinned.has(key))continue
-     pixels+=entry.img.naturalWidth*entry.img.naturalHeight
-     if(pixels>48e6||++unused>1200)images.delete(key)
+     pixels+=entry.pixels||entry.img.naturalWidth*entry.img.naturalHeight
+     if(pixels>(mobile?12e6:48e6)||++unused>1200)images.delete(key)
     }
    }
    lastTime=t
@@ -342,17 +353,21 @@ const Storyboard=(()=>{
    ctx.translate(canvas.width/2,canvas.height/2)
    ctx.scale(scale,scale)
    if(!wide){ctx.beginPath();ctx.rect(-320,-240,640,480);ctx.clip()}
-   for(const {s,v,opacity,img} of batch){
+   for(const {s,v,opacity,img,bitmap} of batch){
     const w=img.naturalWidth,h=img.naturalHeight
-    const source=v.C?colored(img,w,h,v.C):img
+    // On additive layers a neutral tint is the same as reducing opacity.
+    const grey=mobile&&v.PA&&v.C&&v.C[0]===v.C[1]&&v.C[1]===v.C[2]
+    const source=v.C&&!grey?colored(img,w,h,v.C):bitmap||img
     ctx.save()
     ctx.translate((v.MX?.[0]??v.M?.[0]??s.x)-320,(v.MY?.[0]??v.M?.[1]??s.y)-240)
     ctx.rotate(v.R?.[0]||0)
     ctx.scale((v.V?.[0]??v.S?.[0]??1)*(v.PH?-1:1),(v.V?.[1]??v.S?.[0]??1)*(v.PV?-1:1))
-    ctx.globalAlpha=Math.min(1,opacity)
+    ctx.globalAlpha=Math.min(1,opacity)*(grey?Math.min(1,Math.max(0,v.C[0]/255)):1)
     if(v.PA)ctx.globalCompositeOperation='lighter'
     // H/V mirror the texture inside its rectangle, preserving the origin.
-    ctx.drawImage(source,-(v.PH?1-s.ax:s.ax)*w,-(v.PV?1-s.ay:s.ay)*h)
+    const x=-(v.PH?1-s.ax:s.ax)*w,y=-(v.PV?1-s.ay:s.ay)*h
+    if(source===bitmap)ctx.drawImage(source,x,y,w,h)
+    else ctx.drawImage(source,x,y)
     ctx.restore()
    }
    ctx.restore()

@@ -25,6 +25,7 @@ window.Playlists=(()=>{
    if(invalid)throw Error()
    prefs.playlists=JSON.stringify(next)
    lists=next
+   window.syncMobileLists?.()
    return true
   }catch{
    $('plNotice').textContent=invalid?'歌单数据无法读取，已保留原始数据。':'无法保存歌单，请检查本地存储空间。'
@@ -348,7 +349,7 @@ window.Playlists=(()=>{
  }
  $('plOpen').onclick=()=>activate(editing)
  $('playlists').onclick=()=>open()
- $('addPlaylist').onclick=()=>{if(current)open(current)}
+ $('addPlaylist').onclick=()=>{if(current)open(inspecting||current)}
  $('editList').onclick=()=>open(null,playlist)
  $('playListAll').onclick=()=>{
   $('query').value=''
@@ -357,5 +358,5 @@ window.Playlists=(()=>{
   if(view.length)choose(view[0],true)
  }
  sync()
- return {open,updateBar,sync,tracks}
+ return {open,updateBar,sync,tracks,snapshot:()=>lists.map(l=>({name:l.name,ids:tracks(l).map(s=>s.id)}))}
 })()

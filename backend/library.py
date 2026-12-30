@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.request import url2pathname
 from . import mv_index, paths, lazer
 import unicodedata, math, subprocess, shutil
 from collections import Counter
@@ -10,7 +11,7 @@ CACHE = BASE / '.cache'
 CACHE.mkdir(exist_ok=True)
 INDEX = CACHE/'library.js'
 INDEX_VERSION = 2
-FIELDS = ('Title','Artist','TitleUnicode','ArtistUnicode','Source','Tags')
+FIELDS = ('Title','Artist','TitleUnicode','ArtistUnicode','Source','Tags','Creator')
 AUDIO = {'.mp3','.ogg','.wav','.m4a','.aac','.flac','.opus','.oga','.wma','.mp4','.webm'}
 IMAGE = {'.jpg','.jpeg','.png','.bmp','.webp','.gif','.jfif'}
 
@@ -85,8 +86,10 @@ def ensure_index(stage=None):
         return False
     if first_run or not index_matches():
         scan(lambda i, n: stage('maps', i, n) if stage else None, stage)
-    elif stage:
-        stage('cached', 0, 0)
+    else:
+        upgrade_copies()
+        if stage:
+            stage('cached', 0, 0)
     return True
 
 def index_matches():
@@ -162,6 +165,52 @@ def parse(path):
 def signature(path):
     with open(path,'rb') as stream:
         return hashlib.file_digest(stream,'sha256').digest()
+
+def mark_copies(rows):
+    """Keep IDs for collections, but suppress identical installations in the version picker."""
+    candidates = {}
+    for row in rows:
+        key = (row.get('setId'), row['Artist'], row['Title'], tuple(sorted(row['versions'])))
+        candidates.setdefault(key, []).append(row)
+    charts = {}
+    for group in candidates.values():
+        if len(group) < 2:
+            continue
+        seen = {}
+        for row in group:
+            base = CACHE/'lazer' if row.get('lazer') else ROOT
+            if not base:
+                continue
+            try:
+                folder = (base / row['folder']).resolve()
+                audio = Path(url2pathname(row['audio'][5:])).resolve()
+                if folder.parent != base.resolve() or not audio.is_relative_to(folder):
+                    continue
+                if folder not in charts:
+                    charts[folder] = tuple(sorted(signature(f) for f in folder.glob('*.osu')
+                                                  if f.resolve().parent == folder))
+                if not charts[folder]:
+                    continue
+                key = (charts[folder], signature(audio))
+            except (OSError, RuntimeError, ValueError):
+                continue
+            first = seen.setdefault(key, row)
+            if first['folder'] != row['folder']:
+                row['copyOf'] = first['id']
+                row['versionOf'] = first.get('versionOf', first['id'])
+
+def upgrade_copies():
+    # Upgrade schema 2 in place once, without rescanning the library or rebuilding hard links.
+    with INDEX.open(encoding='utf8') as stream:
+        if '"copiesChecked": true' in stream.read(1024).partition(', "songs":')[0]:
+            return
+    data = json.loads(INDEX.read_text('utf8').removeprefix('window.osuLibrary='))
+    rows = data.pop('songs')
+    mark_copies(rows)
+    data.update(copiesChecked=True, songs=rows)
+    tmp = INDEX.with_suffix('.tmp')
+    tmp.write_text('window.osuLibrary='+json.dumps(data, ensure_ascii=False), 'utf8')
+    tmp.replace(INDEX)
 
 def normalize(text):
     return ' '.join(unicodedata.normalize('NFKC',text).casefold().split())
@@ -358,7 +407,8 @@ def scan(progress, stage=None, source=...):
         row['audio']=Path(audio).as_uri()
         row['cover']=Path(row['bg']).as_uri() if row['bg'] else ''
         del row['bg']
-    result = dict(root=str(stable or ''),schema=INDEX_VERSION,**extra,songs=rows,maps=maps,errors=errors,folders=len(folders))
+    mark_copies(rows)
+    result = dict(root=str(stable or ''),schema=INDEX_VERSION,**extra,copiesChecked=True,songs=rows,maps=maps,errors=errors,folders=len(folders))
     tmp = INDEX.with_suffix('.tmp')
     tmp.write_text('window.osuLibrary='+json.dumps(result,ensure_ascii=False),encoding='utf8')
     tmp.replace(INDEX)

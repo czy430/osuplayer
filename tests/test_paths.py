@@ -1,4 +1,5 @@
 import os
+import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,6 +23,28 @@ class DirectoryTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(paths, 'CONFIG', self.base/'paths.json'))
         self.enterContext(patch.multiple(library, ROOT=self.root, ROOT_REAL=self.root,
                                         CACHE=self.base, INDEX=self.base/'library.js'))
+
+    def test_cached_copies_preserve_ids_and_distinct_charts(self):
+        rows = []
+        for name, chart, audio in [('a & b', b'chart', b'song'), ('a _ b', b'chart', b'song'),
+                                   ('edited', b'other', b'song'), ('mix', b'chart', b'mix'),
+                                   ('lazer', b'chart', b'song')]:
+            folder = (self.base/'lazer' if name == 'lazer' else self.root)/name
+            folder.mkdir(parents=True)
+            (folder/'chart.osu').write_bytes(chart)
+            (folder/'song.mp3').write_bytes(audio)
+            rows.append(dict(id=name, folder=name, audio=(folder/'song.mp3').as_uri(),
+                             Artist='Band', Title='Practice', versions=['Easy'],
+                             group=name, lazer=name=='lazer'))
+        old = dict(root=str(self.root), schema=2, songs=rows, maps=5, errors=0)
+        library.INDEX.write_text('window.osuLibrary='+json.dumps(old), 'utf8')
+        library.upgrade_copies()
+        data = json.loads(library.INDEX.read_text('utf8').split('=',1)[1])
+        self.assertEqual([r['id'] for r in data['songs']], [r['id'] for r in rows])
+        self.assertEqual([r.get('copyOf') for r in data['songs']], [None,'a & b',None,None,'a & b'])
+        self.assertEqual(data['songs'][-1]['versionOf'], 'a & b')
+        with patch.object(library, 'mark_copies', side_effect=AssertionError):
+            library.upgrade_copies()
 
     def test_stable_custom_beatmap_directory(self):
         (self.base/'osu!.exe').touch()

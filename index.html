@@ -166,9 +166,21 @@
   <button aria-controls="playSettings" aria-pressed="true">播放</button>
   <button aria-controls="autoSettings" aria-pressed="false">Auto</button>
   <button aria-controls="librarySettings" aria-pressed="false">曲库</button>
+  <button aria-controls="mobileSettings" aria-pressed="false">手机</button>
   <button aria-controls="keySettings" aria-pressed="false">快捷键</button>
  </div>
  <div class="settingsBody">
+  <section id="mobileSettings" hidden>
+   <h3>Android · 服务模式</h3>
+   <div class="settingRow"><span>仅绑定指定的本机 IPv4<small>建议使用 EasyTier 或 VPN 地址。每次启动播放器时默认关闭。</small></span></div>
+   <div class="settingRow"><input id="mobileHost" list="mobileAddresses" placeholder="本机 IPv4" aria-label="本机 IPv4"><datalist id="mobileAddresses"></datalist>
+    <input type="number" min="1024" max="65535" id="mobilePort" value="17832" aria-label="端口"><button id="mobileToggle" disabled>开启服务</button></div>
+   <div class="settingRow"><span id="mobileStatus" role="status">正在读取服务状态…</span></div>
+   <h3>配对请求</h3>
+   <div id="mobilePending"></div>
+   <h3>已授权设备</h3>
+   <div id="mobileDevices"></div>
+  </section>
   <section id="playSettings">
    <h3>歌曲信息</h3>
    <label class="settingRow"><span>以原歌曲显示歌曲信息<small>关闭后显示罗马音歌名和歌手。</small></span><input type="checkbox" id="language" checked></label>
@@ -266,4 +278,5 @@
 <script src="web/auto-render.js"></script>
 <script src="web/auto-hud.js"></script>
 <script src="web/auto.js"></script>
+<script src="web/mobile.js"></script>
 </html>

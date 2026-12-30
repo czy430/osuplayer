@@ -20,6 +20,7 @@ from .mv_index import VIDEO
 from .catalogue import Catalogue, BrowseError
 from . import credentials
 from .imports import Importer
+from .mobile import Mobile
 from .thumbnails import thumbnail
 
 FPS = 30
@@ -211,6 +212,7 @@ async def send_seek_audio(ws, source):
 
 class Bridge:
     def __init__(self):
+        self.mobile=Mobile()
         self.oauth_lock=asyncio.Lock()
         self.storage_error=False
         try:
@@ -255,7 +257,7 @@ class Bridge:
         if (request.host!=self.host or request.headers.get('Origin') not in ('null','file://',None)
                 or not secrets.compare_digest(request.match_info['token'],self.token)):
             raise web.HTTPForbidden()
-        ws=web.WebSocketResponse(max_msg_size=16384,heartbeat=30)
+        ws=web.WebSocketResponse(max_msg_size=4*1024*1024,heartbeat=30)
         await ws.prepare(request)
         self.clients.add(ws)
         frames=None
@@ -263,6 +265,9 @@ class Bridge:
             async for msg in ws:
                 if msg.type!=WSMsgType.TEXT:
                     break
+                if msg.data.startswith('mobile:'):
+                    await ws.send_json(await self.mobile.command(msg.data[7:]))
+                    continue
                 if msg.data in ('collections:auto', 'collections:choose'):
                     if self.collection_lock.locked() or self.importer.busy:
                         await ws.send_json(dict(error='正在读取或更新曲库，请稍后重试。'))
@@ -345,6 +350,9 @@ class Bridge:
 
     async def start(self):
         app=web.Application()
+        async def shutdown(_):
+            await self.mobile.stop()
+        app.on_shutdown.append(shutdown)
         app.router.add_get('/{token}',self.socket)
         self.runner=web.AppRunner(app,access_log=None)
         await self.runner.setup()

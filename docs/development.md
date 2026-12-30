@@ -9,6 +9,7 @@
 | [desktop/](../desktop/) | Windows 桌面窗口、打包入口和本地服务生命周期 |
 | [osu-player.cmd](../osu-player.cmd) | 浏览器开发版的双击启动入口 |
 | [backend/video_bridge.py](../backend/video_bridge.py) | 本机服务、WebSocket 消息、视频解码和页面启动 |
+| [backend/mobile.py](../backend/mobile.py) · [web/mobile.js](../web/mobile.js) | 桌面端控制配对与撤销，按需启动独立的 HTTPS 只读服务 |
 | [backend/paths.py](../backend/paths.py) · [library.py](../backend/library.py) · [mv_index.py](../backend/mv_index.py) | 定位目录、扫描谱面、建立曲库和 Storyboard 索引 |
 | [backend/imports.py](../backend/imports.py) | 导入本地包、切换目录、完整扫描和任务进度 |
 | [backend/collections_db.py](../backend/collections_db.py) · [web/playlists.js](../web/playlists.js) | 读取 stable 收藏夹、按谱面 MD5 匹配歌曲、显示未匹配明细和管理本地歌单 |
@@ -44,6 +45,7 @@
 - .cache/thumbs/ 保存歌曲栏专用的 JPEG 缩略图。后台按原图地址、大小和修改时间复用缓存，先处理可见行，再预加载其余图片。详情和全屏背景仍用原图。
 - .cache/decoder.js 包含运行期连接信息。不要将 .cache、OAuth 凭据、个人媒体或测试用谱面提交到仓库。
 - 本机服务只监听 127.0.0.1。关闭页面后服务会等待约两分钟，并让进行中的导入或扫描结束。
+- Android 服务默认关闭。仅本机 WebSocket 可管理该服务。启用时绑定用户指定的 IPv4，生成曲库快照，提供音频分段读取、画面和 Standard 演示数据。证书私钥和授权摘要保存在 `.cache/mobile/`，请勿分享、提交或打包。手机通过证书指纹识别电脑。测试用 `python -B -m unittest tests.test_mobile`，只在回环地址和临时目录操作。
 
 ## 构建 Windows x64 桌面版
 

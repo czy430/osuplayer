@@ -41,7 +41,7 @@ window.playbackSpeed=(()=>{
   pitch.style.setProperty('--pct',(semitones+12)/24*100+'%')
   $('speedText').textContent=label
   $('pitchText').textContent=(semitones>0?'+':'')+rounded(semitones)+' 半音'
-  const track=current&&active(current)
+  const track=current&&active(inspecting||current)
   const bpm=track?.bpm
   const bpmLabel=bpm?rounded(bpm.main*rate)+' BPM':''
   if(bpm){

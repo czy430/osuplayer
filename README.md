@@ -2,18 +2,20 @@
 
 osu!player 是一款 Windows 桌面音乐播放器，自动识别本机的 [osu!stable 和 osu!lazer 曲库](docs/guide.md#本地目录)。你可以按歌曲浏览谱面、导入收藏夹、观看 MV，或用自己的皮肤观看 Standard 谱面的自动演示。本地听歌无需启动游戏、登录或联网。
 
-**[下载 v1.1.2 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.2/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.2.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
+**[下载 v1.1.3 · Windows x64](https://github.com/czy430/osuplayer/releases/download/v1.1.3/osu-player-win-x64.zip)** · [更新说明](docs/releases/v1.1.3.md) · [使用指南](docs/guide.md) · [开发与构建](docs/development.md)
 
 ## 选择播放方式
 
+想用手机听电脑里的歌曲？安装 [Android v0.3.2](https://github.com/czy430/osuplayerapp/releases/tag/v0.3.2)，在桌面端打开「设置 → 手机」，按[配对指南](docs/guide.md#手机服务模式)连接。两端可以同时播放不同歌曲。
+
 | 想做什么 | 入口 | 播放行为 |
 | --- | --- | --- |
-| 听歌、管理歌单 | 主界面 | 浏览和预选歌曲时继续播放，确认后切歌 |
+| 听歌、管理歌单 | 主界面 | 单击查看详情，双击播放。停止浏览 5 秒后回到当前歌曲 |
 | 隐藏控件、欣赏背景 | **I** 进入 Cinema | 保留当前进度和播放队列，可优先显示 MV |
 | 从头看一部 MV | 歌曲详情的 MV 按钮 | 暂停原歌曲，退出时按设置恢复原歌曲或保留当前进度 |
 | 观看谱面自动演示 | **A** 进入 Auto | 选择 Standard 难度后从头演示，退出时保留播放进度 |
 
-**升级至 v1.1.2**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。从 v1.0.0 升级时会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
+**升级至 v1.1.3**　先退出播放器，保留原目录中的 `.cache`，再替换压缩包内的五个程序文件。从 v1.0.0 升级时会重新扫描曲库，以识别各音频版本可用的 Standard 难度。已有用户可补装 `rosu-pp-py==4.0.2`，用于离线计算星级。
 
 ## 第一次运行
 
@@ -29,12 +31,13 @@ osu!player 是一款 Windows 桌面音乐播放器，自动识别本机的 [osu!
 | [FFmpeg 和 FFprobe](https://ffmpeg.org/download.html) | 用于媒体处理和读取时长。将包含两个 EXE 的目录加入 PATH。 |
 | aiohttp、opencv-python | 本机服务、联网查询及媒体处理。版本要求见下方命令。 |
 | rosu-pp-py 4.0.2 | 计算 Mod 星级时必需，也可离线补算缺少数据库记录的原始星级。 |
+| cryptography 43 或更高版本 | 手机服务用于创建配对证书。 |
 | pywin32 | 可选，用于在 Windows 凭据管理器中保存官网授权信息。 |
 
 在 PowerShell 中安装 Python 依赖。请使用播放器能从 PATH 找到的同一个 Python。
 
 ```powershell
-python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306" "rosu-pp-py==4.0.2"
+python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306" "rosu-pp-py==4.0.2" "cryptography>=43"
 ```
 
 ### 建立曲库，播放第一首歌
@@ -42,7 +45,7 @@ python -m pip install "aiohttp>=3.10,<4" "opencv-python>=4.10,<5" "pywin32>=306"
 1. 双击 **osu! player.exe**。首次建库会显示依赖检查结果。缺少组件时按提示安装并重新检查，改动 PATH 后请重启播放器。
 2. 程序自动查找曲库。需要手动指定时，可选择 stable 的 **Songs** 文件夹或包含 **client.realm** 和 **files** 的 lazer 数据目录。
 3. 等待扫描、整理版本和读取时长。各阶段分别统计文件夹或音频记录，同曲合并后列表数量可能更少。下次启动会复用索引。
-4. 按 **/** 输入歌名、歌手、来源、难度或标签，按 **Esc** 保留筛选结果，点击歌曲播放。也可以按 **F2** 随机挑选，按 **Enter** 确认。
+4. 按 **/** 输入歌名、歌手、来源、难度或标签，按 **Esc** 保留筛选结果，单击歌曲预览详情，双击播放。也可以按 **F2** 随机挑选，按 **Enter** 确认。
 
 ## 听歌与管理曲库
 

@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyVersion("1.1.4.0")]
+[assembly: AssemblyVersion("1.1.5.0")]
 [assembly: AssemblyProduct("osu!player")]
 
 sealed partial class Player : Form
@@ -63,6 +63,21 @@ sealed partial class Player : Form
     [STAThread]
     static int Main(string[] args)
     {
+        // The login entry never opens WebView or acquires the desktop lock.
+        if (args.Length == 1 && args[0] == "--mobile-service") {
+            try {
+#if LITE
+                var start = new ProcessStartInfo("python.exe", "-B -X utf8 engine.pyz --mobile-service");
+#else
+                var start = new ProcessStartInfo(Path.Combine(Root,"runtime","engine.exe"), "--mobile-service");
+#endif
+                start.WorkingDirectory=Root;
+                start.UseShellExecute=false;
+                start.CreateNoWindow=true;
+                Process.Start(start).Dispose();
+                return 0;
+            } catch (Exception) { return 1; }
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {

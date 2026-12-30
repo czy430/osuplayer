@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import aiohttp
 
-from backend import library, mv_index, mobile
+from backend import library, mv_index, mobile, mobile_service
 
 
 class MobileTests(unittest.IsolatedAsyncioTestCase):
@@ -137,3 +137,81 @@ class MobileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['objects'][0]['t'],1000)
         self.assertNotIn('file:',json.dumps(data))
 
+    async def test_login_worker_lifecycle(self):
+        await self.approve()
+        await self.server.stop()
+        controller = mobile_service.Controller()
+        service = mobile_service.Worker()
+        lists = [dict(name='saved', ids=[self.id])]
+        mobile_service.write_json(service.snapshot, lists)
+        registered = True
+
+        def registration(enable=None):
+            nonlocal registered
+            if enable is not None:
+                registered = enable
+            return registered
+
+        with patch.object(mobile_service, 'registration', registration):
+            task = asyncio.create_task(service.run())
+            try:
+                async with asyncio.timeout(5):
+                    while not service.server.runner:
+                        await asyncio.sleep(.02)
+                self.assertTrue((await controller.command('{"action":"status"}'))['background'])
+                await controller.stop()  # Desktop exits. Paired phone still works.
+                async def phone(path):
+                    return await self.client.get(self.url+path, headers=self.auth)
+                self.assertEqual(await (await phone('/playlists')).json(), lists)
+                self.assertEqual((await phone('/song/'+self.id+'/audio')).status, 200)
+                self.assertEqual((await self.client.get(self.url+'/library')).status, 401)
+                port = json.loads(service.endpoint.read_text('utf8'))['port']
+                async with aiohttp.ClientSession() as local:
+                    url = f'http://127.0.0.1:{port}/control'
+                    self.assertEqual((await local.post(url)).status, 403)
+                    headers = {'Origin':'null','Authorization':'Bearer '+service.secret}
+                    self.assertEqual((await local.post(url, headers=headers)).status, 403)
+                await controller.command('{"action":"playlists","playlists":[]}')
+                self.assertEqual(json.loads(service.snapshot.read_text('utf8')), [])
+                self.assertEqual(await (await phone('/playlists')).json(), [])
+                await controller.command(json.dumps(dict(action='revoke', id=self.key)))
+                self.assertEqual((await phone('/library')).status, 401)
+                state = await controller.command('{"action":"stop"}')
+                self.assertFalse(state['active'] or state['background'] or registered)
+                await asyncio.wait_for(task, 5)
+                self.assertFalse(service.endpoint.exists())
+            finally:
+                service.exit.set()
+                await task
+
+    async def test_login_worker_retries_bind_and_reloads_catalog(self):
+        await self.approve()
+        await self.server.stop()
+        worker = mobile_service.Worker()
+        self.addAsyncCleanup(worker.server.stop)
+        with patch.object(worker.server, 'start', side_effect=OSError('VPN not ready')):
+            await worker.refresh()
+        self.assertIsNone(worker.server.runner)
+        await worker.refresh()
+        self.assertTrue(worker.server.runner)
+        self.assertEqual(worker.server.host, '127.0.0.1')
+        self.assertEqual(worker.server.port, self.port)
+        library.INDEX.write_text('window.osuLibrary={"songs":[]}', 'utf8')
+        worker.modified = -1
+        with patch.object(mobile_service.paths, 'songs', return_value=library.ROOT):
+            await worker.refresh()
+        self.assertEqual(await (await self.client.get(self.url+'/library',headers=self.auth)).json(), [])
+
+    async def test_registration_failure_and_unreachable_worker(self):
+        await self.server.stop()
+        controller = mobile_service.Controller()
+        self.addAsyncCleanup(controller.stop)
+        with patch.object(mobile_service, 'registration', side_effect=[False, OSError('access denied')]):
+            state = await controller.command(json.dumps(dict(action='background',host='127.0.0.1',port=self.port)))
+        self.assertTrue(state['warning'])
+        self.assertFalse(state['active'] or state['background'])
+        with patch.object(mobile_service, 'registration', return_value=True), \
+                patch.object(controller, 'connect', side_effect=OSError('unavailable')):
+            state = await controller.command('{"action":"status"}')
+        self.assertTrue(state['background'])
+        self.assertFalse(state['active'])

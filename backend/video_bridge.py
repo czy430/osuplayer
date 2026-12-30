@@ -20,7 +20,7 @@ from .mv_index import VIDEO
 from .catalogue import Catalogue, BrowseError
 from . import credentials
 from .imports import Importer
-from .mobile import Mobile
+from .mobile_service import Controller
 from .thumbnails import thumbnail
 
 FPS = 30
@@ -212,7 +212,7 @@ async def send_seek_audio(ws, source):
 
 class Bridge:
     def __init__(self):
-        self.mobile=Mobile()
+        self.mobile=Controller()
         self.oauth_lock=asyncio.Lock()
         self.storage_error=False
         try:
@@ -300,7 +300,7 @@ class Bridge:
                         await frames.close()
                         frames=None
                     continue
-                if msg.data.startswith(('file:','video:file:','thumb:')):
+                if msg.data.startswith(('video:file:','thumb:')):
                     modified=INDEX.stat().st_mtime_ns
                     if self.modified!=modified:
                         self.videos,self.covers=await asyncio.to_thread(assets)
@@ -314,7 +314,7 @@ class Bridge:
                         image=await asyncio.to_thread(thumbnail,url)
                     await ws.send_bytes(image)
                     continue
-                if msg.data.startswith(('file:', 'video:file:')):
+                if msg.data.startswith('video:file:'):
                     if frames:
                         await frames.close()
                     source=msg.data.removeprefix('video:')
@@ -324,11 +324,10 @@ class Bridge:
                     if not library.media_path(path) or path.suffix.lower() not in VIDEO:
                         raise ValueError('invalid video')
                     frames=decoder(path)
-                    # Old clients and sparse timestamp-based AVIs retain their 30 Hz clock.
-                    if msg.data.startswith('video:'):
-                        if isinstance(frames, Frames):
-                            frames.fps=await asyncio.to_thread(video_rate,path,path.stat().st_mtime_ns)
-                        await ws.send_str('fps:'+str(getattr(frames,'fps',FPS)))
+                    # Sparse timestamp-based AVIs retain their 30 Hz clock.
+                    if isinstance(frames, Frames):
+                        frames.fps=await asyncio.to_thread(video_rate,path,path.stat().st_mtime_ns)
+                    await ws.send_str('fps:'+str(getattr(frames,'fps',FPS)))
                     continue
                 index=int(msg.data)
                 if not frames or not 0<=index<=getattr(frames,'fps',FPS)*86400:

@@ -8,6 +8,7 @@
 | --- | --- |
 | [desktop/](../desktop/) | Windows 桌面窗口、打包入口和本地服务生命周期 |
 | [osu-player.cmd](../osu-player.cmd) | 浏览器开发版的双击启动入口 |
+| [backend/mobile_service.py](../backend/mobile_service.py) | 当前用户登录自启、后台进程管理与歌单快照 |
 | [backend/video_bridge.py](../backend/video_bridge.py) | 本机服务、WebSocket 消息、视频解码和页面启动 |
 | [backend/mobile.py](../backend/mobile.py) · [web/mobile.js](../web/mobile.js) | 桌面端控制配对与撤销，按需启动独立的 HTTPS 只读服务 |
 | [backend/paths.py](../backend/paths.py) · [library.py](../backend/library.py) · [mv_index.py](../backend/mv_index.py) | 定位目录、扫描谱面、建立曲库和 Storyboard 索引 |
@@ -45,7 +46,7 @@
 - .cache/thumbs/ 保存歌曲栏专用的 JPEG 缩略图。后台按原图地址、大小和修改时间复用缓存，先处理可见行，再预加载其余图片。详情和全屏背景仍用原图。
 - .cache/decoder.js 包含运行期连接信息。不要将 .cache、OAuth 凭据、个人媒体或测试用谱面提交到仓库。
 - 本机服务只监听 127.0.0.1。关闭页面后服务会等待约两分钟，并让进行中的导入或扫描结束。
-- Android 服务默认关闭。仅本机 WebSocket 可管理该服务。启用时绑定用户指定的 IPv4，生成曲库快照，提供音频分段读取、画面和 Standard 演示数据。证书私钥和授权摘要保存在 `.cache/mobile/`，请勿分享、提交或打包。手机通过证书指纹识别电脑。测试用 `python -B -m unittest tests.test_mobile`，只在回环地址和临时目录操作。
+- Android 服务默认关闭。桌面管理请求通过本机 WebSocket 转发。登录自启按安装路径在当前用户的 Run 键下登记，启动器用 --mobile-service 启动独立进程。后台进程使用目录锁防止重复启动，管理端口仅绑定回环地址并验证临时令牌。启用时绑定用户指定的 IPv4，生成曲库快照，提供音频分段读取、画面和 Standard 演示数据。证书私钥和授权摘要保存在 `.cache/mobile/`，请勿分享、提交或打包。手机通过证书指纹识别电脑。测试用 `python -B -m unittest tests.test_mobile`，只在回环地址和临时目录操作。
 
 ## 构建 Windows x64 桌面版
 
@@ -65,7 +66,7 @@ python -m venv .venv-desktop
 
 ## 精简版
 
-Release 使用 `python -B desktop/build.py --lite --zip`。程序仍从 `dist/osu-player/osu! player.exe` 启动。压缩包为 `dist/osu-player-win-x64.zip`，只含 EXE、三个 WebView2 接口 DLL 和压缩的 Python 后端 `engine.pyz`。桌面界面和曲库服务均已打包，修改后端或界面后重新执行同一命令即可。
+Release 使用 `python -B desktop/build.py --lite --zip`。程序仍从 `dist/osu-player/osu! player.exe` 启动。压缩包为 `dist/osu-player-win-x64.zip`，只含 EXE、三个 WebView2 接口 DLL 和压缩的 Python 后端 `engine.pyz`。桌面界面和曲库服务均已打包，修改后端或界面后，先在原目录停止后台服务并退出桌面播放器，再执行同一构建命令。
 
 运行时需要系统 .NET Framework 4.8、WebView2 运行时和 PATH 上的 `python.exe`（3.11 或更高版本，带 tkinter）、`ffmpeg.exe`、`ffprobe.exe`。用该 Python 执行 `python -m pip install -r requirements.txt` 安装后端依赖。全新构建时另需 `pywebview==6.2.1` 提供三个 DLL，已有输出目录可复用它们。精简版不需要 PyInstaller。
 

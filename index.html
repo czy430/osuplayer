@@ -172,9 +172,10 @@
  <div class="settingsBody">
   <section id="mobileSettings" hidden>
    <h3>Android · 服务模式</h3>
-   <div class="settingRow"><span>仅绑定指定的本机 IPv4<small>建议使用 EasyTier 或 VPN 地址。每次启动播放器时默认关闭。</small></span></div>
+   <div class="settingRow"><span>仅绑定指定的本机 IPv4<small>建议使用 EasyTier 或可信局域网地址。默认随播放器退出。</small></span></div>
    <div class="settingRow"><input id="mobileHost" list="mobileAddresses" placeholder="本机 IPv4" aria-label="本机 IPv4"><datalist id="mobileAddresses"></datalist>
     <input type="number" min="1024" max="65535" id="mobilePort" value="17832" aria-label="端口"><button id="mobileToggle" disabled>开启服务</button></div>
+   <label class="settingRow"><input type="checkbox" id="mobileBackground" disabled><span>登录 Windows 后自动启动<small>立即在后台提供服务，退出播放器后继续运行。取消勾选将停止服务。</small></span></label>
    <div class="settingRow"><span id="mobileStatus" role="status">正在读取服务状态…</span></div>
    <h3>配对请求</h3>
    <div id="mobilePending"></div>

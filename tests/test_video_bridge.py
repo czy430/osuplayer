@@ -77,14 +77,18 @@ class TestVideoBridge(unittest.IsolatedAsyncioTestCase):
             for ext in ('.avi','.flv','.m4v'):
                 video=next(v for v in sorted(bridge.videos) if v.lower().endswith(ext))
                 async with session.ws_connect(bridge.url,origin='null') as ws:
-                    await ws.send_str(video)
+                    await ws.send_str('video:'+video)
+                    self.assertTrue((await ws.receive_str()).startswith('fps:'))
                     for n in [0,1,2,300,301,15]:
                         await ws.send_str(str(n))
                         msg=await ws.receive(timeout=10)
                         self.assertEqual(msg.type,aiohttp.WSMsgType.BINARY)
                         self.assertTrue(msg.data.startswith(b'\xff\xd8') and msg.data.endswith(b'\xff\xd9'))
             async with session.ws_connect(bridge.url,origin='null') as ws:
-                await ws.send_str('file:///unlisted.avi')
+                await ws.send_str('video:file:///unlisted.avi')
+                self.assertEqual((await ws.receive()).data,'error')
+            async with session.ws_connect(bridge.url,origin='null') as ws:
+                await ws.send_str(video)  # Bare paths no longer start a decoder.
                 self.assertEqual((await ws.receive()).data,'error')
             with self.assertRaises(aiohttp.WSServerHandshakeError):
                 await session.ws_connect(bridge.url,origin='https://example.org')

@@ -5,6 +5,9 @@ from pathlib import Path
 import sys
 import time
 
+if not __package__ and not getattr(sys, 'frozen', False) and Path(__file__).name == 'engine.py':
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from backend import paths
 
 
@@ -87,7 +90,10 @@ async def serve():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['--diagnose']:
+    if sys.argv[1:2] == ['--mobile-service']:
+        from backend.mobile_service import run_worker
+        run_worker()
+    elif sys.argv[1:2] == ['--diagnose']:
         sys.exit(diagnose())
     elif sys.argv[1:2] == ['--lazer-reader']:
         from backend import lazer
